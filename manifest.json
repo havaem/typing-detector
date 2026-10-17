@@ -1,0 +1,72 @@
+{
+  "manifest_version": 3,
+  "name": "Typing Detector For Messenger",
+  "version": "1.2.3",
+  "description": "Guess who is typing to you? Real-time typing status detector & logger for Facebook & Messenger. Created by havaem.",
+  "author": "havaem",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://messenger.com/*",
+    "https://*.messenger.com/*",
+    "https://facebook.com/*",
+    "https://*.facebook.com/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Typing Detector For Messenger (by havaem)",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://messenger.com/*",
+        "https://*.messenger.com/*",
+        "https://facebook.com/*",
+        "https://*.facebook.com/*"
+      ],
+      "js": ["injected.js"],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://messenger.com/*",
+        "https://*.messenger.com/*",
+        "https://facebook.com/*",
+        "https://*.facebook.com/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_start"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "injected.js",
+        "icons/*"
+      ],
+      "matches": [
+        "https://messenger.com/*",
+        "https://*.messenger.com/*",
+        "https://facebook.com/*",
+        "https://*.facebook.com/*"
+      ]
+    }
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

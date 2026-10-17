@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Typing Detector For Messenger</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 1. Header: 32px Logo, Title, "Monitoring" Status Dot, Settings Button ⚙️ -->
+    <header class="app-header">
+      <div class="header-left">
+        <div class="header-logo" aria-hidden="true">
+          <!-- Clean 32px Messenger Bubble SVG with subtle gradient -->
+          <svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="logoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#2563EB"/>
+                <stop offset="100%" stop-color="#1D4ED8"/>
+              </linearGradient>
+            </defs>
+            <rect width="32" height="32" rx="10" fill="url(#logoGrad)"/>
+            <path d="M9 11.5C9 9.567 10.567 8 12.5 8H19.5C21.433 8 23 9.567 23 11.5V18.5C23 20.433 21.433 22 19.5 22H14.5L10 24.5V22H9.5C9.224 22 9 21.776 9 21.5V11.5Z" fill="#FFFFFF"/>
+            <circle cx="13" cy="15" r="1.3" fill="#2563EB"/>
+            <circle cx="16" cy="15" r="1.3" fill="#2563EB"/>
+            <circle cx="19" cy="15" r="1.3" fill="#2563EB"/>
+          </svg>
+        </div>
+        <div class="header-info">
+          <h1 class="header-title" id="text-title">Typing Detector</h1>
+          <div class="header-status">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span class="status-label" id="text-status-live">Monitoring</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button type="button" class="icon-btn" id="btn-settings" aria-label="Cài đặt" aria-expanded="false" aria-controls="settings-panel">
+          <!-- ⚙️ Gear SVG Icon -->
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- 2. Master Switch & Expandable Panel -->
+    <section class="automation-card" aria-label="Auto-reply settings">
+      <!-- Master Switch Row -->
+      <div class="master-switch-row">
+        <div class="master-switch-info">
+          <span class="master-switch-title" id="text-master-switch">Tự động phản hồi đang gõ</span>
+          <span class="master-switch-desc" id="text-master-switch-desc">Tự động gửi tín hiệu gõ lại đối phương</span>
+        </div>
+        <label class="switch" for="check-master-auto-reply">
+          <input type="checkbox" id="check-master-auto-reply" checked>
+          <span class="slider" aria-hidden="true"></span>
+        </label>
+      </div>
+
+      <!-- Expandable Sub-settings Panel (Toggled by ⚙️) -->
+      <div class="settings-panel" id="settings-panel">
+        <div class="panel-inner">
+          <!-- Sub-setting 1: 1-on-1 direct -->
+          <div class="sub-setting-item">
+            <div class="sub-setting-text">
+              <span class="sub-setting-title" id="label-someone">Cuộc trò chuyện 1-1</span>
+              <span class="sub-setting-sub" id="sub-label-someone">Gửi lại trạng thái trong tin nhắn trực tiếp</span>
+            </div>
+            <label class="switch switch-sm" for="check-someone">
+              <input type="checkbox" id="check-someone" checked>
+              <span class="slider" aria-hidden="true"></span>
+            </label>
+          </div>
+
+          <!-- Sub-setting 2: Group -->
+          <div class="sub-setting-item">
+            <div class="sub-setting-text">
+              <span class="sub-setting-title" id="label-group">Nhóm chat</span>
+              <span class="sub-setting-sub" id="sub-label-group">Gửi lại trạng thái trong cuộc trò chuyện nhóm</span>
+            </div>
+            <label class="switch switch-sm" for="check-group">
+              <input type="checkbox" id="check-group">
+              <span class="slider" aria-hidden="true"></span>
+            </label>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Search Bar + "⋯" Menu -->
+    <div class="toolbar-row">
+      <div class="search-box">
+        <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input type="text" id="input-search" placeholder="Tìm kiếm tên hoặc ID..." autocomplete="off" spellcheck="false">
+        <button type="button" id="btn-clear-search" class="clear-search-btn" aria-label="Xóa tìm kiếm" style="display: none;">&times;</button>
+      </div>
+
+      <!-- More Menu Button "⋯" -->
+      <div class="menu-container">
+        <button type="button" class="icon-btn" id="btn-more" aria-label="Tùy chọn khác" aria-haspopup="true" aria-expanded="false">
+          <!-- ⋯ Three Horizontal Dots Icon -->
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="1.5"></circle>
+            <circle cx="19" cy="12" r="1.5"></circle>
+            <circle cx="5" cy="12" r="1.5"></circle>
+          </svg>
+        </button>
+
+        <!-- Dropdown Menu -->
+        <div class="dropdown-menu" id="more-menu" role="menu" aria-hidden="true">
+          <button type="button" class="menu-item" id="menu-lang" role="menuitem">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"></circle>
+              <line x1="2" y1="12" x2="22" y2="12"></line>
+              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+            </svg>
+            <span id="text-menu-lang">Ngôn ngữ: Tiếng Việt</span>
+          </button>
+
+          <button type="button" class="menu-item" id="menu-test" role="menuitem">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10 2v7.31"></path>
+              <path d="M14 9.3V2"></path>
+              <path d="M8.5 2h7"></path>
+              <path d="M14 9.3a6.5 6.5 0 1 1-4 0"></path>
+              <path d="M5.52 16h12.96"></path>
+            </svg>
+            <span id="text-menu-test">Thử nghiệm giả lập</span>
+          </button>
+
+          <button type="button" class="menu-item" id="menu-reload" role="menuitem">
+            <svg class="spin-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="23 4 23 10 17 10"></polyline>
+              <polyline points="1 20 1 14 7 14"></polyline>
+              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+            </svg>
+            <span id="text-menu-reload">Làm mới dữ liệu</span>
+          </button>
+
+          <div class="menu-divider" role="separator"></div>
+
+          <button type="button" class="menu-item danger" id="menu-clear" role="menuitem">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="3 6 5 6 21 6"></polyline>
+              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+            </svg>
+            <span id="text-menu-clear">Xóa lịch sử...</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. Segmented Control: All · Direct · Group with Counts (Metric Cards Removed) -->
+    <nav class="segmented-bar" role="tablist" aria-label="Lọc hoạt động">
+      <button type="button" class="segment-btn active" data-filter="all" id="btn-filter-all" role="tab" aria-selected="true" aria-controls="feed-container">
+        <span id="tab-text-all">Tất cả</span>
+        <span class="segment-badge" id="badge-count-all">0</span>
+      </button>
+      <button type="button" class="segment-btn" data-filter="you" id="btn-filter-you" role="tab" aria-selected="false" aria-controls="feed-container">
+        <span id="tab-text-you">Trực tiếp</span>
+        <span class="segment-badge" id="badge-count-you">0</span>
+      </button>
+      <button type="button" class="segment-btn" data-filter="group" id="btn-filter-group" role="tab" aria-selected="false" aria-controls="feed-container">
+        <span id="tab-text-group">Nhóm</span>
+        <span class="segment-badge" id="badge-count-group">0</span>
+      </button>
+    </nav>
+
+    <!-- 5. Feed List Section (Letter Avatar, Name/ID, Direct/Group Label, Relative Time, 3 Typing Dots) -->
+    <main class="feed-wrapper" role="region" aria-label="Danh sách đang gõ">
+      <div class="feed-container" id="feed-container">
+        <!-- Feed rows rendered dynamically by popup.js -->
+      </div>
+    </main>
+
+    <!-- 7. Minimal Footer: by havaem · PRO -->
+    <footer class="app-footer">
+      <span class="footer-text">
+        by <a href="https://github.com/havaem" target="_blank" rel="noreferrer" class="footer-link">havaem</a> · <strong class="footer-pro">PRO</strong>
+      </span>
+    </footer>
+
+    <!-- Interactive Toast Notification -->
+    <div class="toast-notification" id="toast" role="status" aria-live="polite">
+      <span class="toast-dot" aria-hidden="true"></span>
+      <span class="toast-text" id="toast-text">Đã lưu cài đặt</span>
+    </div>
+
+    <!-- Confirmation Modal Dialog for Clear History -->
+    <div class="modal-overlay" id="modal-confirm" role="dialog" aria-modal="true" aria-labelledby="modal-confirm-title" aria-describedby="modal-confirm-desc" style="display: none;">
+      <div class="modal-card">
+        <div class="modal-icon-wrap" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="3 6 5 6 21 6"></polyline>
+            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+          </svg>
+        </div>
+        <h2 class="modal-title" id="modal-confirm-title">Xóa lịch sử?</h2>
+        <p class="modal-desc" id="modal-confirm-desc">Toàn bộ danh sách hoạt động đang gõ sẽ bị xóa vĩnh viễn.</p>
+        <div class="modal-actions">
+          <button type="button" class="modal-btn btn-secondary" id="btn-modal-cancel">Hủy</button>
+          <button type="button" class="modal-btn btn-danger" id="btn-modal-confirm">Xóa tất cả</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,3 @@
+- Communicates in Vietnamese. Confidence: 0.8
+- Prefers that code optimization/refactoring preserve existing functionality and be verified (e.g., syntax checks, behavior tests) before completion. Confidence: 0.7
+- Prefers reactive, state-driven behavior over arbitrary hardcoded time limits/cooldowns (e.g., mirror actual typing state instead of a fixed 10s cooldown). Confidence: 0.7
