@@ -7,7 +7,7 @@
 (() => {
   const MSG_FROM_INJECTED = 'TYPING_DETECTOR_INJECTED';
   const MSG_FROM_CONTENT = 'TYPING_DETECTOR_CONTENT';
-  const DEFAULT_SETTINGS = { autoReplyEnabled: true };
+  const DEFAULT_SETTINGS = { autoReplyEnabled: true, consoleLogEnabled: false };
 
   const postToPage = (message) => window.postMessage({ source: MSG_FROM_CONTENT, ...message }, '*');
   const sendToBackground = (message) => chrome.runtime.sendMessage(message);

@@ -1,13 +1,13 @@
 /**
  * Typing Detector - page script, main world.
  * Socket, SharedWorker & MessagePort interceptor for Messenger & Facebook.
- * Detects incoming typing indicators from LightSpeed DGW, with MQTT as fallback, and mirrors
- * them back to the sender in direct chats.
+ * Detects incoming typing indicators from LightSpeed DGW, MAW E2EE Worker, and MQTT,
+ * and mirrors them back to the sender in direct chats.
  * Author: havaem
  */
 
 window.__typingDetectorReady = true;
-window.__typingDetectorVersion = '1.2.3 (Socket & Worker Interceptor)';
+window.__typingDetectorVersion = '1.2.5 (E2EE & Socket Interceptor)';
 
 (() => {
   // Prevent duplicate execution
@@ -22,13 +22,6 @@ window.__typingDetectorVersion = '1.2.3 (Socket & Worker Interceptor)';
   const THREAD_ID_URL_RE = /\/t\/(\d+)/;
   const PROFILE_URL_RE = /(?:profile\.php\?id=|\/user\/)(1000\d{10,12})/;
   const UID_1000_GLOBAL_RE = /\b(1000\d{10,13})\b/g;
-  // Cheap pre-filter: every typing signal we parse contains one of these
-  const TYPING_HINT_RE = /typ|"st(?:ate)?": ?1/i;
-  const TYPING_KEYWORD_RE = /\b(?:typ|typing|is_typing|isTyping|t_typ|set_typing|thread_typing)\b/i;
-  const TYPING_STATE_MARKERS = [
-    '"st":1', '"st": 1', '"state":1', '"state": 1',
-    '"is_typing":true', '"is_typing": 1', '"isTyping":true', '"type":"typ"'
-  ];
 
   const DEDUP_WINDOW_MS = 6000;
   const MIRROR_PULSE_INTERVAL_MS = 2200;
@@ -39,18 +32,42 @@ window.__typingDetectorVersion = '1.2.3 (Socket & Worker Interceptor)';
   const debug = (...args) => { if (debugEnabled) console.log('[TypingDetector]', ...args); };
 
   // Extension settings, synced from content.js
-  let settings = { autoReplyEnabled: true };
+  let settings = {
+    autoReplyEnabled: true,
+    consoleLogEnabled: false,
+    typingWhenSomeoneIsTyping: true,
+    typingWhenGroupParticipantIsTyping: false
+  };
 
-  const eventDedupMap = new Map();   // key -> last logged timestamp
-  const activeMirrors = new Map();   // threadId -> { intervalId, inactivityTimerId }
-  const idResolutionMap = new Map(); // captured id (6100...) -> canonical UID (1000...)
+  const eventDeduplicationMap = new Map(); // key -> lastLoggedTimestamp
+  const activeTypingMirrors = new Map();   // threadKey -> { intervalId, inactivityTimerId }
+  const idResolutionMap = new Map();       // nonCanonicalId -> canonical UID (1000...)
+  const recentContactUids = [];            // recently active E2EE contact UIDs (1000...)
   const activeSockets = new Set();
   const activePorts = new Set();
-  let sharedWorkerCount = 0; // Messenger may keep its realtime connection in a SharedWorker
+  const hookedPorts = new WeakSet();
+  let sharedWorkerCount = 0;
+
+  let activeClientId = null;
+  let clientSeq = 10000;
+  let lastChatStatePort = null;
+  let origPortPostMessage = null;
+  let origPortAddEventListener = null;
 
   const postToContent = (message) => window.postMessage({ source: MSG_FROM_INJECTED, ...message }, '*');
 
-  // Settings and resolved UIDs arrive from the content script
+  function rememberContactUid(uid) {
+    if (!uid) return;
+    const clean = String(uid).replace(/@msgr$/, '').trim();
+    const myId = getCurrentUserId();
+    if (!CANONICAL_UID_RE.test(clean) || (myId && clean === String(myId))) return;
+    const idx = recentContactUids.indexOf(clean);
+    if (idx !== -1) recentContactUids.splice(idx, 1);
+    recentContactUids.unshift(clean);
+    if (recentContactUids.length > 20) recentContactUids.pop();
+  }
+
+  // Listen for settings, status checks, and resolved UIDs from content script
   window.addEventListener('message', (event) => {
     const data = event.data;
     if (!data || data.source !== MSG_FROM_CONTENT) return;
@@ -59,53 +76,87 @@ window.__typingDetectorVersion = '1.2.3 (Socket & Worker Interceptor)';
       postToContent({ type: 'STATUS_RESPONSE', id: data.id, status: getConnectionStatus() });
     } else if (data.type === 'SETTINGS_UPDATE' && data.settings) {
       settings = { ...settings, ...data.settings };
+      if (typeof settings.consoleLogEnabled === 'boolean') {
+        debugEnabled = settings.consoleLogEnabled;
+      }
       debug('settings updated', settings);
     } else if (data.type === 'RESOLVED_UID' && data.id && data.canonicalId) {
-      idResolutionMap.set(String(data.id), String(data.canonicalId));
-      debug(`cached canonical UID ${data.id} -> ${data.canonicalId}`);
-      // Fire a pulse at the resolved canonical UID to make sure it is delivered
-      sendRawTypingPacket(data.canonicalId);
+      const canonical = String(data.canonicalId).trim();
+      if (CANONICAL_UID_RE.test(canonical)) {
+        idResolutionMap.set(String(data.id).trim(), canonical);
+        rememberContactUid(canonical);
+        debug(`cached canonical UID ${data.id} -> ${canonical}`);
+        if (activeTypingMirrors.size > 0) {
+          try {
+            sendWorkerChatState(canonical, true);
+            sendRawTypingPacket(canonical, false);
+          } catch (e) {}
+        }
+      }
     }
   });
 
-  /** Resolve a captured ID like 6100... into a canonical profile UID like 1000.... */
+  /** Resolve captured ID like 6100... or thread_fbid into canonical profile UID like 1000.... */
   function resolveThreadId(capturedId) {
     if (!capturedId) return capturedId;
-    const cleanId = String(capturedId).trim();
-    if (idResolutionMap.has(cleanId)) return idResolutionMap.get(cleanId);
+    const cleanId = String(capturedId).replace(/@msgr$/, '').trim();
     if (CANONICAL_UID_RE.test(cleanId)) {
-      idResolutionMap.set(cleanId, cleanId);
+      return cleanId;
+    }
+    if (idResolutionMap.has(cleanId)) {
+      return idResolutionMap.get(cleanId);
+    }
+
+    // Always request background profile fetch resolution for non-canonical IDs
+    postToContent({ type: 'RESOLVE_UID', id: cleanId });
+
+    // Entity IDs starting with 61... resolve reliably via background fetch; avoid binding them to a different open chat tab
+    if (/^61\d{10,14}$/.test(cleanId)) {
       return cleanId;
     }
 
-    // 1. Thread id in the current URL, /t/1000...
+    // 1. Check current Messenger URL, /t/1000... or /messages/t/1000...
     const urlMatch = window.location.pathname.match(THREAD_URL_RE);
-    if (urlMatch) {
-      idResolutionMap.set(cleanId, urlMatch[1]);
+    if (urlMatch && urlMatch[1]) {
       return urlMatch[1];
     }
 
-    // 2. Profile links in the DOM, in the chat header or conversation list
+    // 2. Check DOM profile links inside open chat tabs or dialogs only
     try {
-      for (const a of document.querySelectorAll('a[href*="profile.php?id="], a[href*="/user/"]')) {
+      const myId = getCurrentUserId();
+      const chatLinks = document.querySelectorAll(
+        '[data-pagelet*="ChatTab"] a[href*="profile.php?id="], [data-pagelet*="ChatTab"] a[href*="/user/"], ' +
+        '[role="dialog"] a[href*="profile.php?id="], [role="dialog"] a[href*="/user/"], ' +
+        '[role="main"] a[href*="profile.php?id="], [role="main"] a[href*="/user/"]'
+      );
+      for (const a of chatLinks) {
         const m = (a.getAttribute('href') || '').match(PROFILE_URL_RE);
-        if (m) {
-          idResolutionMap.set(cleanId, m[1]);
+        if (m && m[1] && (!myId || String(m[1]) !== String(myId))) {
+          rememberContactUid(m[1]);
           return m[1];
         }
       }
     } catch (e) {}
 
-    // 3. Ask the background worker to fetch the Facebook profile
-    postToContent({ type: 'RESOLVE_UID', id: cleanId });
+    // 3. Fallback to most recently synced E2EE contact UID in Worker
+    if (recentContactUids.length > 0) {
+      return recentContactUids[0];
+    }
+
     return cleanId;
   }
 
-  /** Logged-in Facebook user id, read from the cookie or page globals. */
+  function formatTimeString(ts) {
+    const d = new Date(ts);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  }
+
+  /** Logged-in Facebook user id from cookie or page globals. */
   function getCurrentUserId() {
     try {
       const cookieMatch = document.cookie.match(/(?:^|;\s*)c_user=(\d+)/);
-      if (cookieMatch) return cookieMatch[1];
+      if (cookieMatch && cookieMatch[1]) return cookieMatch[1];
       if (window.__user) return String(window.__user);
       if (window.Env && window.Env.USER_ID) return String(window.Env.USER_ID);
     } catch (e) {}
@@ -121,39 +172,27 @@ window.__typingDetectorVersion = '1.2.3 (Socket & Worker Interceptor)';
     return { openSockets, sharedWorkers: sharedWorkerCount, loggedIn: !!getCurrentUserId() };
   }
 
-  const isSelf = (id) => {
-    const myId = getCurrentUserId();
-    return !!myId && !!id && String(id) === String(myId);
-  };
-
-  const formatTimeString = (ts) => {
-    const d = new Date(ts);
-    const pad = (n) => String(n).padStart(2, '0');
-    return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-  };
-
   /**
-   * Build a Meta LightSpeed DGW outgoing typing-indicator binary packet
-   * Dissected from a real network packet.
-   * Header: 16 bytes. Part 1: 0f 1b 00 02 00 00 7b 7d. Part 2: 0d 1b 00 len 00.
-   * Body: JSON { app_id, payload: { label: "3", payload: { thread_key, is_typing: 1, ... } }, ... }
+   * Construct Meta LightSpeed DGW outgoing typing indicator binary packet.
    */
-  function buildOutgoingTypingPacket(threadKey) {
+  function buildOutgoingTypingPacket(threadKey, isGroup = false, threadType = 1) {
     try {
       const threadNum = Number(threadKey);
       const inner = JSON.stringify({
         thread_key: isNaN(threadNum) ? String(threadKey) : threadNum,
-        is_group_thread: 0,
+        is_group_thread: isGroup ? 1 : 0,
         is_typing: 1,
         attribution: 0,
         sync_group: 1,
-        thread_type: 1
+        thread_type: isGroup ? 2 : threadType
       });
+
       const middle = JSON.stringify({
         label: '3',
         payload: inner,
         version: '28761380846847381'
       });
+
       const outer = JSON.stringify({
         app_id: '2220391788200892',
         payload: middle,
@@ -162,291 +201,705 @@ window.__typingDetectorVersion = '1.2.3 (Socket & Worker Interceptor)';
       });
 
       const jsonBytes = new TextEncoder().encode(outer);
+
+      const part1 = [0x0f, 0x1b, 0x00, 0x02, 0x00, 0x00, 0x7b, 0x7d];
       const len = jsonBytes.length + 2;
+      const part2 = [
+        0x0d,
+        0x1b,
+        0x00,
+        len & 0xff,
+        (len >> 8) & 0xff,
+        (len >> 16) & 0xff,
+        (len >> 24) & 0xff,
+        0x00
+      ];
+
       const packet = new Uint8Array(16 + jsonBytes.length);
-      // Part 1: {} message
-      packet.set([0x0f, 0x1b, 0x00, 0x02, 0x00, 0x00, 0x7b, 0x7d], 0);
-      // Part 2: little-endian length header
-      packet.set([0x0d, 0x1b, 0x00, len & 0xff, (len >> 8) & 0xff, (len >> 16) & 0xff, (len >> 24) & 0xff, 0x00], 8);
+      packet.set(part1, 0);
+      packet.set(part2, 8);
       packet.set(jsonBytes, 16);
       return packet;
     } catch (e) {
-      console.warn('[TypingDetector] Error building outgoing typing packet:', e);
+      debug('Error building outgoing typing packet:', e);
       return null;
     }
   }
 
-  /** Send the typing packet to all open WebSockets, falling back to worker ports. */
-  function sendRawTypingPacket(threadId) {
+  /**
+   * Construct Meta Armadillo E2EE chat state message batch for MAW SharedWorker.
+   * Includes syncMailboxKeysForContactsInWorker when starting typing, matching native composer behavior.
+   */
+  function buildWorkerChatStateMessage(targetUid, isTyping = true) {
+    const rawUid = String(targetUid).replace(/@msgr$/, '').trim();
+    const chatJid = `${rawUid}@msgr`;
+    const clientId = activeClientId || Math.random().toString(36).substring(2, 8);
+    const myId = getCurrentUserId();
+    const batch = [];
+
+    if (isTyping && myId) {
+      batch.push({
+        type: 'request',
+        content: {
+          requestId: `${clientId}_${++clientSeq}`,
+          expectsResponse: false,
+          namespace: 'backend',
+          name: 'syncMailboxKeysForContactsInWorker',
+          arg: {
+            userFbIds: [rawUid, String(myId)]
+          },
+          silentLog: false,
+          opts: {
+            fromClientId: clientId,
+            bridgeQPLInstanceKey: Math.floor(Math.random() * 2147483647)
+          }
+        }
+      });
+    }
+
+    batch.push({
+      type: 'request',
+      content: {
+        requestId: `${clientId}_${++clientSeq}`,
+        expectsResponse: false,
+        namespace: 'backend',
+        name: 'sendChatStateFromComposer',
+        arg: {
+          chatJid,
+          state: isTyping ? 'typing' : 'idle'
+        },
+        silentLog: false,
+        opts: {
+          fromClientId: clientId,
+          bridgeQPLInstanceKey: Math.floor(Math.random() * 2147483647)
+        }
+      }
+    });
+
+    return batch;
+  }
+
+  function postToWorkerPort(port, msg) {
+    if (!port) return false;
     try {
-      const raw = String(threadId).trim();
+      if (origPortPostMessage && port instanceof MessagePort) {
+        origPortPostMessage.call(port, msg);
+      } else {
+        port.postMessage(msg);
+      }
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /** Send Armadillo E2EE chat state over active SharedWorker MessagePort. */
+  function sendWorkerChatState(targetId, isTyping = true) {
+    try {
+      const raw = String(targetId || '').replace(/@msgr$/, '').trim();
+      const myId = getCurrentUserId();
+      const targets = new Set();
+
+      if (CANONICAL_UID_RE.test(raw) && (!myId || raw !== String(myId))) {
+        targets.add(raw);
+      }
+
+      const resolved = resolveThreadId(raw);
+      if (resolved && CANONICAL_UID_RE.test(resolved) && (!myId || resolved !== String(myId))) {
+        targets.add(resolved);
+      }
+
+      for (const [capturedId, canonicalId] of idResolutionMap.entries()) {
+        if (CANONICAL_UID_RE.test(canonicalId) && (capturedId === raw || canonicalId === raw)) {
+          if (!myId || canonicalId !== String(myId)) {
+            targets.add(canonicalId);
+          }
+        }
+      }
+
+      if (targets.size === 0 && recentContactUids.length > 0) {
+        targets.add(recentContactUids[0]);
+      }
+
+      if (targets.size === 0 && raw) {
+        targets.add(raw);
+      }
+
+      let sent = 0;
+      for (const uid of targets) {
+        const msg = buildWorkerChatStateMessage(uid, isTyping);
+
+        if (lastChatStatePort) {
+          if (postToWorkerPort(lastChatStatePort, msg)) {
+            sent++;
+          } else {
+            lastChatStatePort = null;
+          }
+        }
+
+        if (activePorts.size > 0) {
+          for (const port of activePorts) {
+            if (port === lastChatStatePort) continue;
+            if (postToWorkerPort(port, msg)) {
+              sent++;
+            }
+          }
+        }
+
+        debug(`E2EE MIRROR: Sent state="${isTyping ? 'typing' : 'idle'}" -> ${uid}@msgr (ports=${sent})`, msg);
+      }
+
+      return sent > 0;
+    } catch (e) {
+      debug('Error sending worker chat state:', e);
+      return false;
+    }
+  }
+
+  /** Dispatch pure socket typing event to content script via postMessage. */
+  function dispatchTypingEvent(data) {
+    if (!data || !data.senderId) return;
+
+    let senderId = String(data.senderId).replace(/@msgr$/, '').trim();
+    if (!senderId || senderId === 'undefined' || senderId === 'null') return;
+
+    let threadId = data.threadId ? String(data.threadId).replace(/@msgr$/, '').trim() : senderId;
+    const isGroup = !!data.isGroup;
+
+    // Resolve canonical UID, 6100... -> 1000...
+    if (!isGroup) {
+      const canonical = resolveThreadId(senderId);
+      if (canonical && CANONICAL_UID_RE.test(canonical)) {
+        senderId = canonical;
+        threadId = canonical;
+        rememberContactUid(canonical);
+      }
+    }
+
+    const receiver = isGroup ? `Group (${threadId})` : 'You';
+    const key = `${senderId}_${threadId}_${isGroup ? 'grp' : 'one'}`;
+    const now = Date.now();
+    const lastLogged = eventDeduplicationMap.get(key) || 0;
+
+    if (now - lastLogged < DEDUP_WINDOW_MS) {
+      return;
+    }
+    eventDeduplicationMap.set(key, now);
+
+    const payload = {
+      id: `${now}_${Math.random().toString(36).substring(2, 9)}`,
+      senderId,
+      threadId,
+      name: senderId,
+      receiver,
+      isGroup,
+      isTyping: true,
+      status: 'typing',
+      timestamp: now,
+      timeStr: formatTimeString(now)
+    };
+
+    debug(`INCOMING TYPING: sender=${payload.senderId} (rawThread=${data.threadId || senderId})`);
+    postToContent({ type: 'TYPING_EVENT', payload });
+  }
+
+  function shouldAutoReply(isGroup) {
+    if (settings.autoReplyEnabled === false) return false;
+    if (isGroup) return !!settings.typingWhenGroupParticipantIsTyping;
+    return settings.typingWhenSomeoneIsTyping !== false;
+  }
+
+  function getThreadKey(threadId, isGroup) {
+    return `${threadId}_${isGroup ? 'grp' : 'one'}`;
+  }
+
+  /**
+   * Start or keep alive an outgoing typing mirror for a thread.
+   * Sends an immediate pulse and then pulses on an interval.
+   */
+  function startTypingMirror(threadId, isGroup = false) {
+    const raw = String(threadId || '').replace(/@msgr$/, '').trim();
+    if (!raw || raw === 'undefined' || raw === 'null') return;
+    if (!shouldAutoReply(isGroup)) return;
+
+    const resolved = resolveThreadId(raw);
+    const mirrorTarget = (resolved && CANONICAL_UID_RE.test(resolved)) ? resolved : raw;
+    const key = getThreadKey(mirrorTarget, isGroup);
+    const existing = activeTypingMirrors.get(key);
+    if (existing) {
+      clearTimeout(existing.inactivityTimerId);
+      existing.inactivityTimerId = setTimeout(() => stopTypingMirror(mirrorTarget, isGroup), MIRROR_INACTIVITY_MS);
+      return;
+    }
+
+    const sendPulse = () => {
+      debug(`mirror typing pulse -> thread ${mirrorTarget}`);
+      sendWorkerChatState(mirrorTarget, true);
+      sendRawTypingPacket(raw, isGroup);
+    };
+
+    sendPulse();
+    const intervalId = setInterval(sendPulse, MIRROR_PULSE_INTERVAL_MS);
+    const inactivityTimerId = setTimeout(() => stopTypingMirror(mirrorTarget, isGroup), MIRROR_INACTIVITY_MS);
+
+    activeTypingMirrors.set(key, { intervalId, inactivityTimerId });
+    debug(`auto-reply typing active for thread ${mirrorTarget}`);
+  }
+
+  function stopTypingMirror(threadId, isGroup = false) {
+    const raw = String(threadId || '').replace(/@msgr$/, '').trim();
+    const resolved = resolveThreadId(raw);
+    const mirrorTarget = (resolved && CANONICAL_UID_RE.test(resolved)) ? resolved : raw;
+    const key = getThreadKey(mirrorTarget, isGroup);
+    const existing = activeTypingMirrors.get(key) || activeTypingMirrors.get(getThreadKey(raw, isGroup));
+    if (!existing) return;
+
+    clearInterval(existing.intervalId);
+    clearTimeout(existing.inactivityTimerId);
+    activeTypingMirrors.delete(key);
+    activeTypingMirrors.delete(getThreadKey(raw, isGroup));
+    debug(`stopped typing mirror for thread ${mirrorTarget}`);
+    sendWorkerChatState(mirrorTarget, false);
+  }
+
+  /** Send raw DGW binary typing packet to legacy LightSpeed WebSockets. */
+  function sendRawTypingPacket(threadId, isGroup = false) {
+    try {
+      const raw = String(threadId).replace(/@msgr$/, '').trim();
       const targets = new Set([raw]);
 
       const resolved = resolveThreadId(raw);
-      if (resolved && resolved !== raw) targets.add(resolved);
+      if (resolved && resolved !== raw) {
+        targets.add(resolved);
+      }
 
-      // Also include the thread currently open in the page URL
+      for (const [capturedId, canonicalId] of idResolutionMap.entries()) {
+        if (canonicalId === raw || capturedId === raw) {
+          targets.add(capturedId);
+          targets.add(canonicalId);
+        }
+      }
+
       const urlMatch = window.location.pathname.match(THREAD_ID_URL_RE);
-      if (urlMatch) {
+      if (urlMatch && urlMatch[1]) {
         targets.add(urlMatch[1]);
         const canonicalFromUrl = resolveThreadId(urlMatch[1]);
         if (canonicalFromUrl) targets.add(canonicalFromUrl);
       }
 
       let sent = 0;
+      const typesToSend = isGroup ? [2] : [1, 15];
+
       for (const targetId of targets) {
-        const packet = buildOutgoingTypingPacket(targetId);
-        if (!packet) continue;
-        const payload = packet.buffer;
+        for (const tType of typesToSend) {
+          const packet = buildOutgoingTypingPacket(targetId, isGroup, tType);
+          if (!packet) continue;
 
-        for (const ws of activeSockets) {
-          if (ws.readyState !== WebSocket.OPEN) continue;
-          try {
-            ws.send(payload);
-            sent++;
-          } catch (err) {
-            console.warn('[TypingDetector] ws.send error:', err);
-          }
-        }
+          const binaryPayload = packet.buffer.slice(packet.byteOffset, packet.byteOffset + packet.byteLength);
 
-        if (sent === 0) {
-          for (const port of activePorts) {
-            try {
-              port.postMessage(payload);
-              sent++;
-            } catch (e) {}
+          if (activeSockets.size > 0) {
+            for (const ws of activeSockets) {
+              if (ws && ws.readyState === WebSocket.OPEN) {
+                if (ws.__url && ws.__url.includes('/ws/realtime')) {
+                  continue;
+                }
+                try {
+                  ws.send(binaryPayload);
+                  sent++;
+                } catch (err) {
+                  debug('ws.send error:', err);
+                }
+              }
+            }
           }
         }
       }
+
       return sent > 0;
     } catch (e) {
-      console.warn('[TypingDetector] Error sending typing packet:', e);
+      debug('Error sending typing packet:', e);
       return false;
     }
   }
 
   /**
-   * Start the outgoing typing mirror for a thread, or keep it alive: pulse now and
-   * every MIRROR_PULSE_INTERVAL_MS. The inactivity timer stops it if we stop
-   * receiving typing signals, as a safety net when an explicit stop is missed.
+   * Send 3 successive pulses spaced by 2.2 seconds to maintain a ~6-7s typing
+   * bubble on the recipient's screen.
    */
-  function startTypingMirror(threadId) {
-    const key = String(threadId || '').trim();
-    if (!key || key === 'undefined' || key === 'null') return;
-    if (settings.autoReplyEnabled === false) return;
+  function triggerTypingIndicator(eventData) {
+    const threadId = eventData.threadId || eventData.senderId;
+    const isGroup = !!eventData.isGroup;
+    debug(`AUTO-REPLY typing active for thread ${threadId}`);
 
-    const scheduleStop = () => setTimeout(() => stopTypingMirror(key), MIRROR_INACTIVITY_MS);
+    const success1 = sendWorkerChatState(threadId, true) || sendRawTypingPacket(threadId, isGroup);
+    debug(`Sent typing pulse 1/3 at t=0s, success=${success1}`);
 
-    const existing = activeMirrors.get(key);
-    if (existing) {
-      clearTimeout(existing.inactivityTimerId);
-      existing.inactivityTimerId = scheduleStop();
+    setTimeout(() => {
+      const success2 = sendWorkerChatState(threadId, true) || sendRawTypingPacket(threadId, isGroup);
+      debug(`Sent typing pulse 2/3 at t=2.2s, success=${success2}`);
+    }, 2200);
+
+    setTimeout(() => {
+      const success3 = sendWorkerChatState(threadId, true) || sendRawTypingPacket(threadId, isGroup);
+      debug(`Sent typing pulse 3/3 at t=4.4s, success=${success3}`);
+    }, 4400);
+
+    setTimeout(() => {
+      sendWorkerChatState(threadId, false);
+    }, 6600);
+  }
+
+  function extractPrintableStrings(bytes) {
+    const strings = [];
+    let cur = '';
+    for (let i = 0; i < bytes.length; i++) {
+      const b = bytes[i];
+      if (b >= 32 && b <= 126) {
+        cur += String.fromCharCode(b);
+      } else {
+        if (cur.length >= 3) strings.push(cur);
+        cur = '';
+      }
+    }
+    if (cur.length >= 3) strings.push(cur);
+    return strings;
+  }
+
+  /** Stringify Worker objects while converting BigInt and Meta I64 [high32, low32] tuples to decimal strings. */
+  function safeStringify(obj) {
+    return JSON.stringify(obj, (key, val) => {
+      if (typeof val === 'bigint') {
+        return val.toString();
+      }
+      if (
+        Array.isArray(val) &&
+        val.length === 2 &&
+        typeof val[0] === 'number' &&
+        typeof val[1] === 'number' &&
+        Number.isInteger(val[0]) &&
+        Number.isInteger(val[1]) &&
+        val[0] >= 200 &&
+        val[0] <= 250000000 &&
+        val[1] >= -2147483648 &&
+        val[1] <= 4294967295
+      ) {
+        try {
+          const i64 = ((BigInt(val[0]) << 32n) | BigInt(val[1] >>> 0)).toString();
+          if (i64.length >= 13 && i64.length <= 18) {
+            return i64;
+          }
+        } catch (e) {}
+      }
+      return val;
+    });
+  }
+
+  /** Entry point for any data packet passing through WebSocket or MessagePort. */
+  function inspectSocketData(data, sourceTag = 'SOCKET') {
+    if (!data) return;
+
+    try {
+      if (typeof data === 'string') {
+        inspectDecodedPayload(data, sourceTag);
+      } else if (data instanceof ArrayBuffer || ArrayBuffer.isView(data)) {
+        const buffer = data instanceof ArrayBuffer ? data : data.buffer;
+        const bytes = new Uint8Array(buffer);
+        const strings = extractPrintableStrings(bytes);
+        const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+        inspectDecodedPayload(text, sourceTag, strings);
+      } else if (data instanceof Blob) {
+        data.arrayBuffer().then((buf) => {
+          const bytes = new Uint8Array(buf);
+          const strings = extractPrintableStrings(bytes);
+          const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+          inspectDecodedPayload(text, sourceTag, strings);
+        }).catch(() => {});
+      } else if (typeof data === 'object') {
+        inspectObjectPayload(data, sourceTag);
+      }
+    } catch (err) {}
+  }
+
+  /** Parse Meta's LightSpeed DGW & MAW Worker "updateTypingIndicator" payload. */
+  function parseLightSpeedDGWPayload(rawText) {
+    if (!rawText) return null;
+
+    if (
+      rawText.includes('updateTypingIndicator') ||
+      rawText.includes('TypingIndicator') ||
+      rawText.includes('typing_indicator')
+    ) {
+      const searchRe = /(?:update)?[Tt]yping_?[Ii]ndicator/g;
+      let match;
+      while ((match = searchRe.exec(rawText)) !== null) {
+        const windowText = rawText.slice(match.index, match.index + 380);
+        // Ignore outgoing telemetry events like send_typing_indicators
+        if (windowText.startsWith('typing_indicators')) continue;
+
+        const ids = [];
+        const idRe = /\b(\d{10,20})\b/g;
+        let idMatch;
+        while ((idMatch = idRe.exec(windowText)) !== null) {
+          ids.push(idMatch[1]);
+        }
+        const boolMatch = windowText.match(/\b(true|false)\b/);
+        if (ids.length >= 1 && boolMatch) {
+          return {
+            idA: ids[0],
+            idB: ids[1] || ids[0],
+            isTyping: boolMatch[1] === 'true'
+          };
+        }
+      }
+    }
+
+    // Check for incoming E2EE WA chatState from Worker
+    if (
+      !rawText.includes('sendChatStateFromComposer') &&
+      (rawText.includes('@msgr') || rawText.includes('chatState') || rawText.includes('ChatState') || rawText.includes('composing'))
+    ) {
+      const jidMatch = rawText.match(/\b(1000\d{10,13})@msgr\b/) || rawText.match(/\b(1000\d{10,13})\b/);
+      const stateMatch = rawText.match(/\b(typing|composing|idle|paused)\b/i);
+      if (jidMatch && stateMatch) {
+        const stateStr = stateMatch[1].toLowerCase();
+        const isTyping = stateStr === 'typing' || stateStr === 'composing';
+        return {
+          idA: jidMatch[1],
+          idB: jidMatch[1],
+          isTyping
+        };
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * Resolve DGW typing indicator fields into a normalized chat target.
+   * Returns null when the event is self-typing or cannot be resolved.
+   */
+  function resolveDgwTypingTarget(dgw) {
+    let isGroup = false;
+    const myId = getCurrentUserId();
+
+    if (window.location.pathname.includes('/group/') || window.location.pathname.includes('/groups/')) {
+      isGroup = true;
+    }
+
+    const idA = String(dgw.idA || '').trim();
+    const idB = String(dgw.idB || '').trim();
+
+    // If one ID is myId, the other ID is the target
+    let senderId = (myId && idB === String(myId)) ? idA : (idB || idA);
+    let threadId = (myId && idA === String(myId)) ? idB : (idA || idB);
+
+    const isTargetCanonical = (id) => CANONICAL_UID_RE.test(id) && (!myId || String(id) !== String(myId));
+
+    if (isTargetCanonical(idA)) {
+      senderId = idA;
+      threadId = idA;
+      rememberContactUid(idA);
+      if (idB && idB !== idA && !CANONICAL_UID_RE.test(idB)) {
+        idResolutionMap.set(idB, idA);
+      }
+    } else if (isTargetCanonical(idB)) {
+      senderId = idB;
+      threadId = idB;
+      rememberContactUid(idB);
+      if (idA && idA !== idB && !CANONICAL_UID_RE.test(idA)) {
+        idResolutionMap.set(idA, idB);
+      }
+    }
+
+    const resolved = resolveThreadId(senderId);
+    if (resolved && isTargetCanonical(resolved)) {
+      if (senderId && !CANONICAL_UID_RE.test(senderId)) {
+        idResolutionMap.set(senderId, resolved);
+      }
+      if (threadId && !CANONICAL_UID_RE.test(threadId)) {
+        idResolutionMap.set(threadId, resolved);
+      }
+      senderId = resolved;
+      threadId = resolved;
+    }
+
+    if (myId && String(senderId) === String(myId)) return null;
+
+    return { senderId, threadId, isGroup };
+  }
+
+  /** Inspect string and string tokens for typing indicators. */
+  function inspectDecodedPayload(text, sourceTag, tokenStrings = []) {
+    if (!text || typeof text !== 'string') return;
+
+    // Ignore outgoing telemetry or self composer requests
+    if (text.includes('sendChatStateFromComposer') || text.includes('send_typing_indicators')) {
       return;
     }
 
-    const pulse = () => {
-      debug(`mirror pulse -> thread ${key}`);
-      sendRawTypingPacket(key);
-    };
-    pulse();
-    activeMirrors.set(key, {
-      intervalId: setInterval(pulse, MIRROR_PULSE_INTERVAL_MS),
-      inactivityTimerId: scheduleStop()
-    });
-    debug(`auto-reply typing active for thread ${key}`);
-  }
+    const allText = text + ' ' + tokenStrings.join(' ');
 
-  function stopTypingMirror(threadId) {
-    const key = String(threadId || '').trim();
-    const existing = activeMirrors.get(key);
-    if (!existing) return;
-
-    clearInterval(existing.intervalId);
-    clearTimeout(existing.inactivityTimerId);
-    activeMirrors.delete(key);
-    debug(`stopped typing mirror for thread ${key}`);
-  }
-
-  /** Forward a detected typing event to the content script, once per dedup window. */
-  function dispatchTypingEvent(senderId, threadId = senderId) {
-    senderId = String(senderId || '').trim();
-    if (!senderId || senderId === 'undefined' || senderId === 'null') return;
-
-    // Resolve the canonical UID, 6100... -> 1000...
-    const canonical = resolveThreadId(senderId);
-    if (canonical && canonical !== senderId) {
-      senderId = canonical;
-      threadId = canonical;
-    }
-    threadId = String(threadId).trim();
-
-    const key = `${senderId}_${threadId}`;
-    const now = Date.now();
-    if (now - (eventDedupMap.get(key) || 0) < DEDUP_WINDOW_MS) return;
-    eventDedupMap.set(key, now);
-
-    debug(`typing: sender=${senderId}`);
-    postToContent({
-      type: 'TYPING_EVENT',
-      payload: {
-        id: `${now}_${Math.random().toString(36).substring(2, 9)}`,
-        senderId,
-        threadId,
-        name: senderId,
-        receiver: 'You',
-        isGroup: false,
-        isTyping: true,
-        status: 'typing',
-        timestamp: now,
-        timeStr: formatTimeString(now)
+    // Harvest any canonical UIDs paired with thread IDs in sync packets
+    const myId = getCurrentUserId();
+    const uidMatches = allText.match(UID_1000_GLOBAL_RE);
+    if (uidMatches) {
+      for (const u of uidMatches) {
+        if (!myId || String(u) !== String(myId)) {
+          rememberContactUid(u);
+        }
       }
-    });
+    }
+
+    // 1. Direct LightSpeed DGW / MAW Worker updateTypingIndicator match
+    const dgw = parseLightSpeedDGWPayload(text) || parseLightSpeedDGWPayload(allText);
+    if (dgw) {
+      const target = resolveDgwTypingTarget(dgw);
+      if (!target) return;
+
+      if (dgw.isTyping) {
+        debug(`DGW updateTypingIndicator [${sourceTag}]: Sender=${target.senderId}, Thread=${target.threadId}`);
+        dispatchTypingEvent({
+          senderId: target.senderId,
+          threadId: target.threadId,
+          isGroup: target.isGroup,
+          isTyping: true
+        });
+        startTypingMirror(target.threadId, target.isGroup);
+      } else {
+        stopTypingMirror(target.threadId, target.isGroup);
+      }
+      return;
+    }
+
+    // 2. Fallback to MQTT and legacy topics
+    const hasTypingKeyword = /\b(?:typ|typing|is_typing|isTyping|t_typ|set_typing|thread_typing|composing)\b/i.test(allText) ||
+                             allText.includes('/t_typ') ||
+                             allText.includes('/orca_typing_notifications');
+
+    const hasTypingState = allText.includes('"st":1') ||
+                           allText.includes('"st": 1') ||
+                           allText.includes('"state":1') ||
+                           allText.includes('"state": 1') ||
+                           allText.includes('"is_typing":true') ||
+                           allText.includes('"is_typing": 1') ||
+                           allText.includes('"isTyping":true') ||
+                           allText.includes('"type":"typ"');
+
+    if (hasTypingKeyword || hasTypingState) {
+      try {
+        const matches = allText.match(/\{[^{}]*(?:"sender_fbid"|"sender_id"|"thread_fbid"|"from"|"st"|"state")[^{}]*\}/g);
+        if (matches) {
+          for (const m of matches) {
+            try {
+              const obj = JSON.parse(m);
+              const state = obj.st !== undefined ? obj.st : (obj.state !== undefined ? obj.state : obj.is_typing);
+              const isStart = state === 1 || state === true || state === 'typing' || state === 'composing' || obj.type === 'typ';
+              const isStop = state === 0 || state === false || state === 'idle' || state === 'paused';
+              if (!isStart && !isStop) continue;
+
+              const senderFbid = obj.sender_fbid || obj.sender_id || obj.from;
+              if (!senderFbid) continue;
+              if (myId && String(senderFbid) === String(myId)) {
+                return;
+              }
+              const senderId = String(senderFbid).replace(/@msgr$/, '');
+              const threadId = obj.thread_fbid || obj.thread_id || obj.to ? String(obj.thread_fbid || obj.thread_id || obj.to) : senderId;
+              const isGroup = false;
+
+              if (isStart) {
+                dispatchTypingEvent({ senderId, threadId, isGroup });
+                startTypingMirror(senderId, isGroup);
+              } else {
+                stopTypingMirror(senderId, isGroup);
+              }
+              return;
+            } catch (jsonErr) {}
+          }
+        }
+      } catch (e) {}
+    }
   }
 
-  /** Parse Meta's LightSpeed DGW "updateTypingIndicator" payload. */
-  function parseLightSpeedDGWPayload(rawText) {
-    if (!rawText || !rawText.includes('updateTypingIndicator')) return null;
+  /** Inspect structured object payload from SharedWorker or MessagePort. */
+  function inspectObjectPayload(obj, sourceTag) {
+    if (!obj || typeof obj !== 'object') return;
 
     try {
-      const jsonStart = rawText.indexOf('{');
-      if (jsonStart !== -1) {
-        const outer = JSON.parse(rawText.slice(jsonStart));
-        if (outer && outer.payload) {
-          const inner = typeof outer.payload === 'string' ? JSON.parse(outer.payload) : outer.payload;
-          const steps = inner && Array.isArray(inner.step) ? inner.step : [];
-          for (const item of steps) {
-            if (Array.isArray(item) && item.includes('updateTypingIndicator')) {
-              // [ 5, 'updateTypingIndicator', [ 19, idA ], [ 19, idB ], isTyping, [ 9 ] ]
-              const idOf = (ref) => String((ref && (ref[1] || ref[0])) || '').trim();
-              return { idA: idOf(item[2]), idB: idOf(item[3]), isTyping: item[4] === true };
+      const str = safeStringify(obj);
+      if (!str) return;
+      if (
+        str.includes('TypingIndicator') ||
+        str.includes('typing_indicator') ||
+        str.includes('chatState') ||
+        str.includes('ChatState') ||
+        str.includes('composing') ||
+        str.includes('/t_typ') ||
+        str.includes('"st":1') ||
+        str.includes('"state":1') ||
+        str.includes('"state":"typing"')
+      ) {
+        if (debugEnabled) {
+          debug(`[${sourceTag}] matching object payload:`, str.slice(0, 400));
+        }
+        inspectDecodedPayload(str, sourceTag);
+      } else {
+        // Still harvest any 1000... UIDs from worker sync messages
+        const myId = getCurrentUserId();
+        const uidMatches = str.match(UID_1000_GLOBAL_RE);
+        if (uidMatches) {
+          for (const u of uidMatches) {
+            if (!myId || String(u) !== String(myId)) {
+              rememberContactUid(u);
             }
           }
         }
       }
     } catch (e) {}
-
-    // Regex fallback
-    const match = rawText.match(/updateTypingIndicator.*?\[19,\s*"(\d+)"\].*?\[19,\s*"(\d+)"\],\s*(true|false)/s);
-    return match ? { idA: match[1], idB: match[2], isTyping: match[3] === 'true' } : null;
   }
 
-  /** Normalise DGW fields into a sender id; null when it is our own typing. */
-  function resolveDgwTypingTarget(dgw) {
-    let senderId = dgw.idB || dgw.idA;
-
-    if (CANONICAL_UID_RE.test(dgw.idA)) senderId = dgw.idA;
-    else if (CANONICAL_UID_RE.test(dgw.idB)) senderId = dgw.idB;
-
-    const resolved = resolveThreadId(senderId);
-    if (resolved && CANONICAL_UID_RE.test(resolved)) senderId = resolved;
-
-    return isSelf(senderId) ? null : senderId;
-  }
-
-  function handleTypingStart(senderId, threadId = senderId) {
-    dispatchTypingEvent(senderId, threadId);
-    startTypingMirror(threadId);
-  }
-
-  /** Legacy MQTT frames: { st/state/is_typing, sender_fbid/from, thread_fbid/to ... } */
-  function inspectLegacyPayload(text) {
-    if (!TYPING_KEYWORD_RE.test(text) &&
-        !text.includes('/t_typ') &&
-        !text.includes('/orca_typing_notifications') &&
-        !TYPING_STATE_MARKERS.some((marker) => text.includes(marker))) {
-      return;
-    }
-
-    const objects = text.match(/\{[^{}]*(?:"sender_fbid"|"sender_id"|"thread_fbid"|"from"|"st"|"state")[^{}]*\}/g);
-    for (const raw of objects || []) {
-      let obj;
-      try { obj = JSON.parse(raw); } catch (e) { continue; }
-
-      const state = obj.st !== undefined ? obj.st : (obj.state !== undefined ? obj.state : obj.is_typing);
-      const isStart = state === 1 || state === true || obj.type === 'typ';
-      const isStop = state === 0 || state === false;
-      if (!isStart && !isStop) continue;
-
-      const senderFbid = obj.sender_fbid || obj.sender_id || obj.from;
-      if (isSelf(senderFbid)) return;
-
-      const threadFbid = obj.thread_fbid || obj.thread_id || obj.to;
-      if (threadFbid && senderFbid && String(threadFbid) !== String(senderFbid)) return; // group: unsupported
-
-      const senderId = String(senderFbid);
-      const threadId = threadFbid ? String(threadFbid) : senderId;
-      if (isStart) handleTypingStart(senderId, threadId);
-      else stopTypingMirror(threadId);
-      return;
-    }
-
-    const idMatches = text.match(UID_1000_GLOBAL_RE);
-    if (idMatches) {
-      const senderId = String(idMatches[0]);
-      if (isSelf(senderId)) return;
-      handleTypingStart(senderId);
-    }
-  }
-
-  /** Inspect a decoded text frame for typing indicators. */
-  function inspectDecodedPayload(text) {
-    if (!text || typeof text !== 'string' || !TYPING_HINT_RE.test(text)) return;
-
-    // 1. LightSpeed DGW, the exact protocol match
-    const dgw = parseLightSpeedDGWPayload(text);
-    if (dgw) {
-      const senderId = resolveDgwTypingTarget(dgw);
-      if (!senderId) return;
-
-      if (dgw.isTyping) {
-        debug(`DGW updateTypingIndicator: sender=${senderId}`);
-        handleTypingStart(senderId);
-      } else {
-        stopTypingMirror(senderId);
-      }
-      return;
-    }
-
-    // 2. MQTT / legacy fallback
-    try {
-      inspectLegacyPayload(text);
-    } catch (e) {}
-  }
-
-  /** Entry point for any data passing through a WebSocket or MessagePort. */
-  function inspectSocketData(data) {
-    if (!data) return;
-
-    try {
-      if (typeof data === 'string') {
-        inspectDecodedPayload(data);
-      } else if (data instanceof ArrayBuffer || ArrayBuffer.isView(data)) {
-        const bytes = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-        inspectDecodedPayload(new TextDecoder('utf-8', { fatal: false }).decode(bytes));
-      } else if (data instanceof Blob) {
-        data.arrayBuffer()
-          .then((buf) => inspectDecodedPayload(new TextDecoder('utf-8', { fatal: false }).decode(buf)))
-          .catch(() => {});
-      } else if (typeof data === 'object') {
-        // Structured payloads from SharedWorker / MessagePort
-        const str = JSON.stringify(data);
-        if (TYPING_HINT_RE.test(str)) inspectDecodedPayload(str);
-      }
-    } catch (err) {}
-  }
-
-  /** wss://gateway.facebook.com/ws/lightspeed & wss://edge-chat.messenger.com/chat */
+  /** Hook WebSocket for wss://gateway.facebook.com/ws/lightspeed & wss://gateway.facebook.com/ws/realtime. */
   function hookWebSocket() {
     const OriginalWebSocket = window.WebSocket;
     if (!OriginalWebSocket) return;
 
     const WebSocketProxy = new Proxy(OriginalWebSocket, {
       construct(target, args) {
-        debug('new WebSocket connection:', args[0]);
+        const url = args[0] || '';
+        debug('new WebSocket connection:', url);
+
         const ws = new target(...args);
+        ws.__url = url;
         activeSockets.add(ws);
-        ws.addEventListener('close', () => activeSockets.delete(ws));
-        ws.addEventListener('message', (event) => inspectSocketData(event.data), true);
+
+        ws.addEventListener('close', () => {
+          activeSockets.delete(ws);
+        });
+
+        const origSend = ws.send;
+        ws.send = function (payload) {
+          if (this.readyState !== WebSocket.OPEN) {
+            return;
+          }
+          if (debugEnabled) {
+            try {
+              if (payload instanceof ArrayBuffer || ArrayBuffer.isView(payload)) {
+                const bytes = new Uint8Array(payload instanceof ArrayBuffer ? payload : payload.buffer);
+                const str = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+                if (str.includes('is_typing') || str.includes('updateTypingIndicator') || str.includes('send_typing_indicators')) {
+                  debug('WS_SEND typing payload:', str);
+                }
+              }
+            } catch (e) {}
+          }
+          try {
+            return origSend.apply(this, arguments);
+          } catch (e) {}
+        };
+
+        ws.addEventListener('message', (event) => {
+          inspectSocketData(event.data, 'WS_MESSAGE');
+        }, true);
+
         return ws;
       }
     });
@@ -455,31 +908,88 @@ window.__typingDetectorVersion = '1.2.3 (Socket & Worker Interceptor)';
     window.WebSocket = WebSocketProxy;
   }
 
-  /** Messenger's real-time worker pipeline. */
-  function hookWorkersAndPorts() {
-    // A. MessagePort prototype, which sees all incoming worker traffic
+  function ensurePortHooked(port) {
+    if (!port || typeof port !== 'object' || hookedPorts.has(port)) return;
+    hookedPorts.add(port);
+    try {
+      activePorts.add(port);
+      const addListener = origPortAddEventListener || port.addEventListener;
+      if (typeof addListener === 'function') {
+        addListener.call(port, 'message', (event) => {
+          if (event && event.ports && event.ports.length > 0) {
+            for (const subPort of event.ports) {
+              ensurePortHooked(subPort);
+            }
+          }
+          inspectSocketData(event.data, 'PORT_INCOMING');
+        }, true);
+      }
+    } catch (e) {}
+  }
+
+  function extractClientMetadataFromMessage(message, port) {
+    const items = Array.isArray(message) ? message : [message];
+    for (const item of items) {
+      if (!item || typeof item !== 'object' || !item.content) continue;
+      const content = item.content;
+      if (content.opts && content.opts.fromClientId) {
+        activeClientId = content.opts.fromClientId;
+        if (port) lastChatStatePort = port;
+      }
+      if (content.name === 'syncMailboxKeysForContactsInWorker' && content.arg && Array.isArray(content.arg.userFbIds)) {
+        for (const uid of content.arg.userFbIds) {
+          rememberContactUid(uid);
+        }
+      } else if (content.name === 'sendChatStateFromComposer' && content.arg && content.arg.chatJid) {
+        rememberContactUid(content.arg.chatJid);
+      }
+    }
+  }
+
+  /** Hook SharedWorker & MessagePort for Messenger's real-time worker pipeline. */
+  function hookSharedWorkerAndPorts() {
     if (window.MessagePort && MessagePort.prototype) {
-      const origPostMessage = MessagePort.prototype.postMessage;
-      MessagePort.prototype.postMessage = function () {
-        activePorts.add(this);
-        return origPostMessage.apply(this, arguments);
+      origPortPostMessage = MessagePort.prototype.postMessage;
+      origPortAddEventListener = MessagePort.prototype.addEventListener;
+
+      MessagePort.prototype.postMessage = function (message, transfer) {
+        try {
+          ensurePortHooked(this);
+          if (Array.isArray(transfer)) {
+            for (const t of transfer) {
+              if (t instanceof MessagePort) ensurePortHooked(t);
+            }
+          }
+          extractClientMetadataFromMessage(message, this);
+        } catch (e) {}
+        return origPortPostMessage.apply(this, arguments);
       };
 
-      const origAddEventListener = MessagePort.prototype.addEventListener;
       MessagePort.prototype.addEventListener = function (type, listener, options) {
-        activePorts.add(this);
-        if (type === 'message') {
-          const wrapped = function (event) {
-            inspectSocketData(event.data);
-            return listener.apply(this, arguments);
-          };
-          return origAddEventListener.call(this, type, wrapped, options);
-        }
-        return origAddEventListener.apply(this, arguments);
+        try {
+          ensurePortHooked(this);
+        } catch (e) {}
+        return origPortAddEventListener.apply(this, arguments);
       };
+
+      try {
+        const onmessageDesc = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'onmessage');
+        if (onmessageDesc && onmessageDesc.set) {
+          Object.defineProperty(MessagePort.prototype, 'onmessage', {
+            configurable: true,
+            enumerable: true,
+            get() {
+              return onmessageDesc.get.call(this);
+            },
+            set(fn) {
+              ensurePortHooked(this);
+              return onmessageDesc.set.call(this, fn);
+            }
+          });
+        }
+      } catch (e) {}
     }
 
-    // B. SharedWorker constructor
     const OriginalSharedWorker = window.SharedWorker;
     if (OriginalSharedWorker) {
       window.SharedWorker = function (scriptURL, options) {
@@ -487,8 +997,7 @@ window.__typingDetectorVersion = '1.2.3 (Socket & Worker Interceptor)';
         sharedWorkerCount++;
         try {
           if (worker.port) {
-            activePorts.add(worker.port);
-            worker.port.addEventListener('message', (event) => inspectSocketData(event.data), true);
+            ensurePortHooked(worker.port);
           }
         } catch (e) {}
         return worker;
@@ -497,13 +1006,27 @@ window.__typingDetectorVersion = '1.2.3 (Socket & Worker Interceptor)';
       Object.assign(window.SharedWorker, OriginalSharedWorker);
     }
 
-    // C. Dedicated Worker constructor
+    if (window.Worker && Worker.prototype) {
+      const origWorkerPost = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (message) {
+        try {
+          activePorts.add(this);
+          extractClientMetadataFromMessage(message, this);
+        } catch (e) {}
+        return origWorkerPost.apply(this, arguments);
+      };
+    }
+
     const OriginalWorker = window.Worker;
     if (OriginalWorker) {
       window.Worker = function (scriptURL, options) {
         const worker = new OriginalWorker(scriptURL, options);
-        activePorts.add(worker);
-        worker.addEventListener('message', (event) => inspectSocketData(event.data), true);
+        try {
+          activePorts.add(worker);
+        } catch (e) {}
+        worker.addEventListener('message', (event) => {
+          inspectSocketData(event.data, 'DEDICATED_WORKER');
+        }, true);
         return worker;
       };
       window.Worker.prototype = OriginalWorker.prototype;
@@ -511,47 +1034,68 @@ window.__typingDetectorVersion = '1.2.3 (Socket & Worker Interceptor)';
     }
   }
 
-  const randomUid = () => '1000' + Math.floor(10000000000 + Math.random() * 90000000000);
-
   window.__typingDetectorDebug = (enabled = true) => { debugEnabled = !!enabled; };
 
-  window.__typingDetectorStatus = () => ({
-    activeSocketsCount: activeSockets.size,
-    activePortsCount: activePorts.size,
-    activeMirrors: activeMirrors.size,
-    currentUserId: getCurrentUserId(),
-    settings,
-    dedupMapSize: eventDedupMap.size
-  });
+  window.__typingDetectorStatus = function () {
+    return {
+      activeSocketsCount: activeSockets.size,
+      activePortsCount: activePorts.size,
+      hasChatStatePort: !!lastChatStatePort,
+      activeClientId,
+      recentContactUids: [...recentContactUids],
+      activeMirrors: activeTypingMirrors.size,
+      currentUserId: getCurrentUserId(),
+      settings,
+      dedupMapSize: eventDeduplicationMap.size
+    };
+  };
 
-  window.__typingDetectorInspect = () => console.log('[TypingDetector]', window.__typingDetectorStatus());
+  window.__typingDetectorInspect = function () {
+    console.log('[TypingDetector]', window.__typingDetectorStatus());
+  };
 
-  /** Send one typing pulse to a thread, defaulting to the open chat. */
-  window.__typingDetectorSendAutoReply = (threadId) => {
+  window.__typingDetectorSendAutoReply = function (threadId, isGroup = false) {
     let target = threadId ? String(threadId).trim() : '';
     if (!target) {
-      const urlMatch = window.location.pathname.match(THREAD_ID_URL_RE);
-      target = urlMatch ? urlMatch[1] : '';
+      if (recentContactUids.length > 0) {
+        target = recentContactUids[0];
+      } else {
+        const urlMatch = window.location.pathname.match(THREAD_ID_URL_RE);
+        if (urlMatch && urlMatch[1]) {
+          target = urlMatch[1];
+        } else {
+          const keys = Array.from(eventDeduplicationMap.keys());
+          if (keys.length > 0) {
+            target = keys[keys.length - 1].split('_')[0];
+          } else {
+            console.warn('[TypingDetector] No active chat thread found. Open a conversation or provide a threadId: __typingDetectorSendAutoReply("THREAD_ID")');
+            return;
+          }
+        }
+      }
     }
-    if (!target) {
-      console.warn('[TypingDetector] No active chat thread. Open a conversation or call __typingDetectorSendAutoReply("THREAD_ID")');
-      return;
-    }
-    console.log('[TypingDetector] sending typing pulse to thread', target, '->', sendRawTypingPacket(target));
+    console.log('[TypingDetector] Triggering auto-reply typing to thread: ' + target + ' (isGroup=' + isGroup + ')');
+    triggerTypingIndicator({ threadId: target, senderId: target, isGroup });
   };
 
-  window.__typingDetectorTestEvent = (senderId, threadId) => {
-    const id = senderId || randomUid();
-    dispatchTypingEvent(id, threadId || id);
+  window.__typingDetectorTestEvent = function (senderId, threadId, isGroup = false) {
+    const sId = senderId || ('1000' + Math.floor(10000000000 + Math.random() * 90000000000));
+    const tId = threadId || sId;
+    dispatchTypingEvent({ senderId: sId, threadId: tId, isGroup });
   };
 
-  window.__typingDetectorTestPacket = () => {
-    const id = randomUid();
-    const raw = `{"request_id":null,"payload":"{\\"name\\":null,\\"step\\":[1,[5,\\"updateTypingIndicator\\",[19,\\"${id}\\"],[19,\\"${id}\\"],true,[9]]]}","sp":["updateTypingIndicator"],"target":3}`;
-    inspectDecodedPayload(raw);
+  window.__typingDetectorSendE2EETyping = function (uid, isTyping = true) {
+    const target = uid || recentContactUids[0] || (window.location.pathname.match(THREAD_ID_URL_RE) || [])[1];
+    console.log(`[TypingDetector] Testing E2EE chat state -> ${target}, isTyping=${isTyping}`);
+    return sendWorkerChatState(target, isTyping);
   };
 
-  // Socket + worker hooks only: no DOM observation
+  window.__typingDetectorTestPacket = function () {
+    const dummyId = recentContactUids[0] || ('1000' + Math.floor(10000000000 + Math.random() * 90000000000));
+    const raw = `{"request_id":null,"payload":"{\\"name\\":null,\\"step\\":[1,[5,\\"updateTypingIndicator\\",[19,\\"${dummyId}\\"],[19,\\"${dummyId}\\"],true,[9]]]}","sp":["updateTypingIndicator"],"target":3}`;
+    inspectDecodedPayload(raw, 'TEST_PACKET');
+  };
+
   hookWebSocket();
-  hookWorkersAndPorts();
+  hookSharedWorkerAndPorts();
 })();

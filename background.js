@@ -1,6 +1,6 @@
 /**
  * Typing Detector - background service worker
- * Stores typing logs, manages the badge indicator and resolves entity IDs to profile UIDs.
+ * Stores typing logs, manages the badge indicator and resolves entity IDs and profile names.
  */
 
 const MAX_LOGS = 200;
@@ -16,11 +16,18 @@ const ENTITY_ID_HTML_RES = [
   /\b(1000\d{10,12})\b/
 ];
 const BOGUS_NAME_RE = /^(?:create story|tạo tin|messenger user|stories|reels)$/i;
+const INVALID_PROFILE_NAME_RE = /^(?:facebook|messenger|meta|log in|log into facebook|log in to facebook|login|sign up|đăng nhập|đăng nhập facebook|đăng ký|content not found|page not found|không tìm thấy nội dung|không tìm thấy trang|hiện không xem được nội dung này|this content isn't available right now|this content isn't available at the moment|you're temporarily blocked|you’re temporarily blocked|bạn tạm thời bị chặn|error|lỗi|home|trang chủ|watch|marketplace|groups|nhóm|gaming|notifications|thông báo|create story|tạo tin|messenger user|stories|reels|người dùng facebook|facebook user)$/i;
 
-const DEFAULT_SETTINGS = { autoReplyEnabled: true };
+const HTML_FETCH_HEADERS = {
+  Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+};
+
+const DEFAULT_SETTINGS = { autoReplyEnabled: true, consoleLogEnabled: false };
 
 const uidResolutionCache = new Map();
+const nameResolutionCache = new Map();
 const pendingResolutions = new Map(); // id -> in-flight promise
+const pendingNameFetches = new Map(); // id -> in-flight promise
 let badgeTimer = null;
 let storageQueue = Promise.resolve(); // serialises read-modify-write on `logs`
 
@@ -32,16 +39,109 @@ function formatTimeString(ts) {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
+function decodeHtmlEntities(str) {
+  if (!str) return '';
+  return str
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)))
+    .replace(/&quot;/g, '"')
+    .replace(/&#0*39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
+
+function decodeJsonString(raw) {
+  if (!raw) return '';
+  try {
+    return JSON.parse(`"${raw}"`);
+  } catch (e) {
+    return raw;
+  }
+}
+
+function cleanProfileName(raw) {
+  if (!raw || typeof raw !== 'string') return null;
+  const cleaned = raw
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^\(\d+\+?\)\s*/, '')
+    .replace(/\s*[|\-–—·•]\s*Facebook\s*$/i, '')
+    .trim();
+
+  if (!cleaned || cleaned.length > 100 || /^\d+$/.test(cleaned)) return null;
+  if (/^https?:\/\//i.test(cleaned) || /facebook\.com/i.test(cleaned)) return null;
+  if (INVALID_PROFILE_NAME_RE.test(cleaned)) return null;
+  if (/^(?:log in|đăng nhập|facebook\b)/i.test(cleaned)) return null;
+  return cleaned;
+}
+
+function extractCanonicalUidFromHtml(html, viewerId) {
+  if (!html) return null;
+  for (const re of ENTITY_ID_HTML_RES) {
+    const match = html.match(re);
+    if (match && match[1] && match[1] !== viewerId) return match[1];
+  }
+  return null;
+}
+
+function extractProfileNameFromHtml(html, targetIds = []) {
+  if (!html) return null;
+
+  const metaPatterns = [
+    /<meta\s+[^>]*?(?:property=["']og:title["']|name=["']twitter:title["'])[^>]*?content=["']([^"']+)["']/i,
+    /<meta\s+[^>]*?content=["']([^"']+)["'][^>]*?(?:property=["']og:title["']|name=["']twitter:title["'])/i
+  ];
+  for (const re of metaPatterns) {
+    const match = html.match(re);
+    const name = match && cleanProfileName(decodeHtmlEntities(match[1]));
+    if (name) return name;
+  }
+
+  const cometMetaMatch = html.match(/"meta":\{"title":"((?:\\.|[^"\\])+)"/);
+  if (cometMetaMatch) {
+    const name = cleanProfileName(decodeJsonString(cometMetaMatch[1]));
+    if (name) return name;
+  }
+
+  for (const uid of targetIds) {
+    if (!uid) continue;
+    const escapedUid = String(uid).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const userPatterns = [
+      new RegExp(`"__typename":"User","id":"${escapedUid}","name":"((?:\\\\.|[^"\\\\])+)"`),
+      new RegExp(`"id":"${escapedUid}"[^{}]{0,250}?"name":"((?:\\\\.|[^"\\\\])+)"`),
+      new RegExp(`"name":"((?:\\\\.|[^"\\\\])+)"[^{}]{0,250}?"id":"${escapedUid}"`)
+    ];
+    for (const re of userPatterns) {
+      const match = html.match(re);
+      const name = match && cleanProfileName(decodeJsonString(match[1]));
+      if (name) return name;
+    }
+  }
+
+  const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
+  if (titleMatch) {
+    const name = cleanProfileName(decodeHtmlEntities(titleMatch[1]));
+    if (name) return name;
+  }
+
+  return null;
+}
+
 /**
  * Run a read-modify-write on stored logs one at a time so concurrent events
- * can't overwrite each other. `mutate` receives the logs array and returns the
- * array to save, or null to skip saving.
+ * can't overwrite each other. `mutate` receives the logs array and known names
+ * map, and returns the array to save, or null to skip saving.
  */
 function updateLogs(mutate) {
   storageQueue = storageQueue
     .then(async () => {
-      const { logs } = await chrome.storage.local.get(['logs']);
-      const next = mutate(Array.isArray(logs) ? logs : []);
+      const { logs, names } = await chrome.storage.local.get(['logs', 'names']);
+      const knownNames = names && typeof names === 'object' ? names : {};
+      for (const [k, v] of Object.entries(knownNames)) {
+        if (v) nameResolutionCache.set(k, v);
+      }
+      const next = mutate(Array.isArray(logs) ? logs : [], knownNames);
       if (next) await chrome.storage.local.set({ logs: next });
     })
     .catch((err) => console.warn('[TypingDetector SW] storage update failed', err));
@@ -60,6 +160,37 @@ async function fetchCanonicalUid(id) {
     if (match) return match[1];
   }
   return null;
+}
+
+async function fetchProfileInfo(id) {
+  const res = await fetch(`https://www.facebook.com/${encodeURIComponent(id)}`, {
+    headers: HTML_FETCH_HEADERS
+  });
+
+  const urlMatch = res.url && res.url.match(REDIRECT_UID_RE);
+  const html = await res.text();
+  const viewerMatch = html.match(/"USER_ID":"(\d+)"/) || html.match(/"ACCOUNT_ID":"(\d+)"/);
+  const viewerId = viewerMatch ? viewerMatch[1] : null;
+
+  const canonicalId = (urlMatch && urlMatch[1]) ||
+    (isCanonicalUid(id) ? id : extractCanonicalUidFromHtml(html, viewerId));
+
+  const targetIds = [...new Set([canonicalId, id].filter((x) => x && x !== viewerId))];
+  let name = extractProfileNameFromHtml(html, targetIds);
+
+  if (!name) {
+    try {
+      const publicTarget = canonicalId || id;
+      const pubRes = await fetch(`https://www.facebook.com/${encodeURIComponent(publicTarget)}`, {
+        credentials: 'omit',
+        headers: HTML_FETCH_HEADERS
+      });
+      const pubHtml = await pubRes.text();
+      name = extractProfileNameFromHtml(pubHtml, targetIds);
+    } catch (e) {}
+  }
+
+  return { canonicalId: canonicalId || id, name };
 }
 
 /** Resolve a Meta entity ID like 6100... into a canonical profile UID like 1000.... */
@@ -90,6 +221,58 @@ async function resolveCanonicalUid(id) {
   return pendingResolutions.get(strId);
 }
 
+async function saveSenderName(ids, name) {
+  const validIds = [...new Set(ids.map((x) => String(x || '').trim()).filter(Boolean))];
+  if (!name || validIds.length === 0) return;
+
+  for (const id of validIds) nameResolutionCache.set(id, name);
+
+  await updateLogs((logs, knownNames) => {
+    const nextNames = { ...knownNames };
+    for (const id of validIds) nextNames[id] = name;
+    chrome.storage.local.set({ names: nextNames });
+
+    let updated = false;
+    const idSet = new Set(validIds);
+    const next = logs.map((item) => {
+      if (idSet.has(item.senderId) && item.name !== name) {
+        updated = true;
+        return { ...item, name };
+      }
+      return item;
+    });
+    return updated ? next : null;
+  });
+}
+
+async function resolveProfileName(id) {
+  const strId = String(id || '').trim();
+  if (!strId) return { success: false, id: strId, name: null };
+
+  if (!pendingNameFetches.has(strId)) {
+    const task = fetchProfileInfo(strId)
+      .then(async ({ canonicalId, name }) => {
+        const resolvedId = canonicalId || strId;
+        if (resolvedId !== strId) {
+          uidResolutionCache.set(strId, resolvedId);
+          await updateStoredSenderIds(strId, resolvedId);
+        }
+        if (name) {
+          await saveSenderName([strId, resolvedId], name);
+          return { success: true, id: resolvedId, name };
+        }
+        return { success: false, id: resolvedId, name: null };
+      })
+      .catch((err) => {
+        console.warn(`[TypingDetector SW] Error fetching name for ${strId}`, err);
+        return { success: false, id: strId, name: null };
+      })
+      .finally(() => pendingNameFetches.delete(strId));
+    pendingNameFetches.set(strId, task);
+  }
+  return pendingNameFetches.get(strId);
+}
+
 function showTypingBadge() {
   chrome.action.setBadgeText({ text: '...' });
   clearTimeout(badgeTimer);
@@ -102,12 +285,14 @@ function clearBadge() {
 }
 
 function updateStoredSenderIds(fromId, toId) {
-  return updateLogs((logs) => {
+  return updateLogs((logs, knownNames) => {
     let updated = false;
+    const resolvedName = knownNames[toId] || knownNames[fromId] || nameResolutionCache.get(toId) || nameResolutionCache.get(fromId);
     const next = logs.map((item) => {
       if (item.senderId === fromId || item.name === fromId) {
         updated = true;
-        return { ...item, senderId: toId, name: toId };
+        const existingName = item.name && item.name !== fromId && !/^\d+$/.test(item.name) ? item.name : null;
+        return { ...item, senderId: toId, name: resolvedName || existingName || toId };
       }
       return item;
     });
@@ -128,7 +313,7 @@ async function handleLogTypingEvent(payload) {
     id: payload.id || `${now}_${Math.random().toString(36).substring(2, 9)}`,
     senderId,
     threadId: payload.threadId || senderId,
-    name: senderId,
+    name: nameResolutionCache.get(senderId) || senderId,
     receiver: String(payload.receiver || 'You').trim(),
     isGroup: false,
     status: payload.status || 'typing',
@@ -137,7 +322,10 @@ async function handleLogTypingEvent(payload) {
   };
 
   let isNewEntry = false;
-  await updateLogs((logs) => {
+  await updateLogs((logs, knownNames) => {
+    const resolvedName = knownNames[entry.senderId] || knownNames[rawSenderId] || nameResolutionCache.get(entry.senderId);
+    if (resolvedName) entry.name = resolvedName;
+
     // Same sender as the newest log within the window: just refresh its timestamp
     const top = logs[0];
     const isSameEntity = top &&
@@ -148,6 +336,7 @@ async function handleLogTypingEvent(payload) {
     if (isSameEntity && Math.abs(entry.timestamp - top.timestamp) < DEDUP_WINDOW_MS) {
       top.timestamp = entry.timestamp;
       top.timeStr = entry.timeStr;
+      if (resolvedName) top.name = resolvedName;
       return logs;
     }
 
@@ -173,6 +362,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       resolveCanonicalUid(String(message.id || '').trim()).then((canonicalId) => sendResponse({ canonicalId }));
       return true; // async response
 
+    case 'FETCH_NAME':
+      resolveProfileName(String(message.id || '').trim()).then((result) => sendResponse(result));
+      return true; // async response
+
     case 'LOG_TYPING_EVENT':
       handleLogTypingEvent(message.payload);
       sendResponse({ success: true });
@@ -192,11 +385,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 chrome.action.setBadgeBackgroundColor({ color: BADGE_COLOR });
 
 chrome.runtime.onInstalled.addListener(() => {
-  chrome.storage.local.get(['settings', 'language', 'logs'], (res) => {
+  chrome.storage.local.get(['settings', 'language', 'logs', 'names'], (res) => {
     const updates = {};
     if (!res.settings) updates.settings = DEFAULT_SETTINGS;
     if (!res.language) updates.language = 'en';
     if (!Array.isArray(res.logs)) updates.logs = [];
+    if (!res.names || typeof res.names !== 'object') updates.names = {};
 
     if (Object.keys(updates).length > 0) chrome.storage.local.set(updates);
   });

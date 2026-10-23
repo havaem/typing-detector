@@ -19,6 +19,8 @@ const I18N = {
     searchPlaceholder: 'Tìm kiếm tên hoặc ID...',
     btnMore: 'Tùy chọn khác',
     menuLang: 'Ngôn ngữ: Tiếng Việt',
+    menuConsoleLogOn: 'Log console: Bật',
+    menuConsoleLogOff: 'Log console: Tắt',
     menuSample: 'Tạo dữ liệu mẫu',
     menuReload: 'Làm mới dữ liệu',
     menuClear: 'Xóa lịch sử...',
@@ -27,9 +29,10 @@ const I18N = {
     justNow: 'Vừa xong',
     minsAgo: 'ph trước',
     hoursAgo: 'h trước',
+    btnFetchName: 'Lấy tên',
+    fetchingName: 'Đang lấy...',
     emptyTitle: 'Chưa có hoạt động gõ',
     emptyDesc: 'Mở Facebook để theo dõi người đang gõ theo thời gian thực.',
-    btnOpenFacebook: 'Mở Facebook',
     modalTitle: 'Xóa lịch sử?',
     modalDesc: 'Toàn bộ danh sách hoạt động đang gõ sẽ bị xóa vĩnh viễn.',
     btnCancel: 'Hủy',
@@ -39,7 +42,11 @@ const I18N = {
     toastLogDeleted: 'Đã xóa người này',
     toastSampleAdded: 'Đã thêm dữ liệu mẫu',
     toastRefreshed: 'Đã làm mới dữ liệu',
-    toastLangChanged: 'Đã chuyển sang Tiếng Việt'
+    toastLangChanged: 'Đã chuyển sang Tiếng Việt',
+    toastNameFetched: 'Đã lưu tên',
+    toastNameFetchFailed: 'Không lấy được tên',
+    toastConsoleLogOn: 'Đã bật log trên console',
+    toastConsoleLogOff: 'Đã tắt log trên console'
   },
   en: {
     appTitle: 'Typing Detector',
@@ -55,6 +62,8 @@ const I18N = {
     searchPlaceholder: 'Search name or ID...',
     btnMore: 'More options',
     menuLang: 'Language: English',
+    menuConsoleLogOn: 'Console log: On',
+    menuConsoleLogOff: 'Console log: Off',
     menuSample: 'Add sample data',
     menuReload: 'Refresh logs',
     menuClear: 'Clear history...',
@@ -63,9 +72,10 @@ const I18N = {
     justNow: 'Just now',
     minsAgo: 'm ago',
     hoursAgo: 'h ago',
+    btnFetchName: 'Get name',
+    fetchingName: 'Fetching...',
     emptyTitle: 'No typing activity yet',
     emptyDesc: 'Open Facebook to see real-time typing indicators in action.',
-    btnOpenFacebook: 'Open Facebook',
     modalTitle: 'Clear history?',
     modalDesc: 'All detected typing activity records will be permanently removed.',
     btnCancel: 'Cancel',
@@ -75,7 +85,11 @@ const I18N = {
     toastLogDeleted: 'Contact removed',
     toastSampleAdded: 'Sample data added',
     toastRefreshed: 'Logs refreshed',
-    toastLangChanged: 'Switched to English'
+    toastLangChanged: 'Switched to English',
+    toastNameFetched: 'Saved name',
+    toastNameFetchFailed: 'Could not fetch name',
+    toastConsoleLogOn: 'Console logging enabled',
+    toastConsoleLogOff: 'Console logging disabled'
   }
 };
 
@@ -94,6 +108,7 @@ const BOGUS_NAME_RE = /^(?:create story|tạo tin|messenger user|stories|reels)$
 const SVG = {
   chevron: '<svg class="chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>',
   person: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>',
+  fetchName: '<svg class="fetch-icon" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>',
   external: (size, width) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>`,
   emptyChat: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path><circle cx="9" cy="10" r="1"></circle><circle cx="12" cy="10" r="1"></circle><circle cx="15" cy="10" r="1"></circle></svg>'
 };
@@ -101,10 +116,12 @@ const SVG = {
 let currentLang = 'vi';
 let searchQuery = '';
 let logs = [];
-let settings = { autoReplyEnabled: true };
+let savedNames = {};
+let settings = { autoReplyEnabled: true, consoleLogEnabled: false };
 let isMenuOpen = false;
 let connection = { state: 'connecting', tabIds: [] };
 const expanded = new Set(); // senderIds with open details
+const fetchingNames = new Set(); // senderIds with active name lookups
 let toastTimer = null;
 
 const $ = (id) => document.getElementById(id);
@@ -119,6 +136,8 @@ const dom = {
   btnMore: $('btn-more'),
   moreMenu: $('more-menu'),
   menuLang: $('menu-lang'),
+  menuConsoleLog: $('menu-console-log'),
+  textMenuConsoleLog: $('text-menu-console-log'),
   menuSample: $('menu-sample'),
   menuReload: $('menu-reload'),
   menuClear: $('menu-clear'),
@@ -165,12 +184,24 @@ function openExternalUrl(url) {
   }
 }
 
+function isResolvedName(senderId, name) {
+  return Boolean(name && name !== senderId && !/^\d+$/.test(name));
+}
+
+function getDisplayName(senderId, fallbackName) {
+  const saved = savedNames[senderId];
+  if (isResolvedName(senderId, saved)) return saved;
+  if (isResolvedName(senderId, fallbackName)) return fallbackName;
+  return senderId;
+}
+
 function normalizeLogs(rawLogs) {
   return (Array.isArray(rawLogs) ? rawLogs : [])
     .filter((log) => !BOGUS_NAME_RE.test(String(log.senderId || log.name || '').trim()))
     .map((log) => {
       const senderId = String(log.senderId || log.name || '').trim();
-      return { ...log, senderId, name: senderId };
+      const rawName = String(log.name || '').trim();
+      return { ...log, senderId, name: getDisplayName(senderId, rawName) };
     });
 }
 
@@ -204,12 +235,21 @@ function getGroups() {
 
   for (const log of logs) {
     if (log.isGroup) continue; // direct chats only
-    if (query && !String(log.senderId).toLowerCase().includes(query)) continue;
+    const displayName = getDisplayName(log.senderId, log.name);
+    if (
+      query &&
+      !String(log.senderId).toLowerCase().includes(query) &&
+      !displayName.toLowerCase().includes(query)
+    ) {
+      continue;
+    }
 
     let group = groups.get(log.senderId);
     if (!group) {
-      group = { senderId: log.senderId, last: 0, entries: [] };
+      group = { senderId: log.senderId, name: displayName, last: 0, entries: [] };
       groups.set(log.senderId, group);
+    } else if (!isResolvedName(group.senderId, group.name) && isResolvedName(log.senderId, displayName)) {
+      group.name = displayName;
     }
     group.entries.push(log);
     group.last = Math.max(group.last, log.timestamp);
@@ -238,18 +278,19 @@ function applyLanguage(lang) {
   dom.inputSearch.placeholder = t.searchPlaceholder;
   dom.btnMore.setAttribute('aria-label', t.btnMore);
 
+  syncSettingsToUi();
   renderStatus();
   renderFeed();
 }
 
-function createAvatar(senderId) {
+function createAvatar(senderId, displayName) {
   const avatar = document.createElement('div');
   avatar.className = 'feed-avatar';
   avatar.style.setProperty('--hue', getHue(senderId));
-  if (/^\d+$/.test(senderId)) {
-    avatar.innerHTML = SVG.person;
+  if (isResolvedName(senderId, displayName)) {
+    avatar.textContent = getInitials(displayName);
   } else {
-    avatar.textContent = getInitials(senderId);
+    avatar.innerHTML = SVG.person;
   }
   return avatar;
 }
@@ -263,20 +304,17 @@ function createEmptyState() {
     <div class="empty-icon-wrap" aria-hidden="true">${SVG.emptyChat}</div>
     <h3 class="empty-title"></h3>
     <p class="empty-desc"></p>
-    <button type="button" class="btn-open-facebook">
-      <span></span>${SVG.external(12, 2.5)}
-    </button>
   `;
   el.querySelector('.empty-title').textContent = t.emptyTitle;
   el.querySelector('.empty-desc').textContent = t.emptyDesc;
-  el.querySelector('.btn-open-facebook span').textContent = t.btnOpenFacebook;
-  el.querySelector('.btn-open-facebook').addEventListener('click', () => openExternalUrl(FACEBOOK_URL));
   return el;
 }
 
 function createGroupRow(group) {
   const t = strings();
   const { senderId, entries } = group;
+  const displayName = getDisplayName(senderId, group.name);
+  const hasName = isResolvedName(senderId, displayName);
   const count = entries.length;
   const isLive = Date.now() - group.last < LIVE_MS;
   const isOpen = count > 1 && expanded.has(senderId);
@@ -287,17 +325,17 @@ function createGroupRow(group) {
 
   const row = document.createElement('div');
   row.className = 'feed-row';
-  row.appendChild(createAvatar(senderId));
+  row.appendChild(createAvatar(senderId, displayName));
 
   const content = document.createElement('div');
   content.className = 'feed-content';
 
   const nameLink = document.createElement('a');
   nameLink.href = profileUrl;
-  nameLink.className = `feed-name-link${/^\d+$/.test(senderId) ? ' is-id' : ''}`;
+  nameLink.className = `feed-name-link${hasName ? '' : ' is-id'}`;
   nameLink.title = `fb.com/${senderId}`;
   const nameSpan = document.createElement('span');
-  nameSpan.textContent = senderId;
+  nameSpan.textContent = displayName;
   nameLink.appendChild(nameSpan);
   nameLink.insertAdjacentHTML('beforeend', SVG.external(10, 2.5).replace('<svg ', '<svg class="external-icon" '));
   nameLink.addEventListener('click', (e) => {
@@ -308,6 +346,25 @@ function createGroupRow(group) {
   const nameRow = document.createElement('div');
   nameRow.className = 'feed-name-row';
   nameRow.appendChild(nameLink);
+
+  if (!hasName) {
+    const isFetching = fetchingNames.has(senderId);
+    const fetchBtn = document.createElement('button');
+    fetchBtn.type = 'button';
+    fetchBtn.className = 'btn-fetch-name';
+    fetchBtn.disabled = isFetching;
+    fetchBtn.title = t.btnFetchName;
+    fetchBtn.innerHTML = `${SVG.fetchName}<span></span>`;
+    fetchBtn.querySelector('span').textContent = isFetching ? t.fetchingName : t.btnFetchName;
+    if (isFetching) fetchBtn.querySelector('.fetch-icon')?.classList.add('spinning');
+    fetchBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      fetchSenderName(senderId);
+    });
+    nameRow.appendChild(fetchBtn);
+  }
+
   content.appendChild(nameRow);
 
   const meta = document.createElement('div');
@@ -482,6 +539,29 @@ function createSampleLogs() {
   });
 }
 
+async function fetchSenderName(senderId) {
+  if (!senderId || fetchingNames.has(senderId)) return;
+  fetchingNames.add(senderId);
+  renderFeed();
+
+  try {
+    const res = await chrome.runtime.sendMessage({ action: 'FETCH_NAME', id: senderId });
+    if (res && res.success && res.name) {
+      savedNames[senderId] = res.name;
+      if (res.id) savedNames[res.id] = res.name;
+      logs = normalizeLogs(logs);
+      showToast(`${strings().toastNameFetched}: ${res.name}`);
+    } else {
+      showToast(strings().toastNameFetchFailed);
+    }
+  } catch (e) {
+    showToast(strings().toastNameFetchFailed);
+  } finally {
+    fetchingNames.delete(senderId);
+    renderFeed();
+  }
+}
+
 function deleteSender(senderId) {
   logs = logs.filter((l) => l.senderId !== senderId);
   expanded.delete(senderId);
@@ -506,6 +586,10 @@ function toggleConfirmModal(show) {
 
 function syncSettingsToUi() {
   dom.checkMasterAutoReply.checked = settings.autoReplyEnabled !== false;
+  if (dom.textMenuConsoleLog) {
+    const t = strings();
+    dom.textMenuConsoleLog.textContent = settings.consoleLogEnabled ? t.menuConsoleLogOn : t.menuConsoleLogOff;
+  }
 }
 
 function setSearch(value) {
@@ -546,6 +630,15 @@ function setupEvents() {
     });
   });
 
+  dom.menuConsoleLog.addEventListener('click', () => {
+    toggleMoreMenu(false);
+    settings.consoleLogEnabled = !settings.consoleLogEnabled;
+    chrome.storage.local.set({ settings }, () => {
+      syncSettingsToUi();
+      showToast(settings.consoleLogEnabled ? strings().toastConsoleLogOn : strings().toastConsoleLogOff);
+    });
+  });
+
   dom.menuSample.addEventListener('click', () => {
     toggleMoreMenu(false);
     logs = [...createSampleLogs(), ...logs].sort((a, b) => b.timestamp - a.timestamp).slice(0, MAX_LOGS);
@@ -560,7 +653,8 @@ function setupEvents() {
     const icon = dom.menuReload.querySelector('.spin-icon');
     icon?.classList.add('spinning');
 
-    chrome.storage.local.get(['logs'], (data) => {
+    chrome.storage.local.get(['logs', 'names'], (data) => {
+      if (data.names && typeof data.names === 'object') savedNames = data.names;
       logs = normalizeLogs(data.logs);
       renderFeed();
       setTimeout(() => {
@@ -601,6 +695,11 @@ function setupEvents() {
   // Live sync when background/content scripts write new events
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== 'local') return;
+    if (changes.names) {
+      savedNames = changes.names.newValue || {};
+      logs = normalizeLogs(logs);
+      renderFeed();
+    }
     if (changes.logs) {
       logs = normalizeLogs(changes.logs.newValue);
       renderFeed();
@@ -613,10 +712,11 @@ function setupEvents() {
 }
 
 function initState() {
-  chrome.storage.local.get(['settings', 'language', 'logs'], (data) => {
+  chrome.storage.local.get(['settings', 'language', 'logs', 'names'], (data) => {
     if (data.settings) settings = { ...settings, ...data.settings };
     syncSettingsToUi();
     if (data.language) currentLang = data.language;
+    if (data.names && typeof data.names === 'object') savedNames = data.names;
 
     if (Array.isArray(data.logs)) {
       logs = normalizeLogs(data.logs);
