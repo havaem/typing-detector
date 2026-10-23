@@ -1,6 +1,6 @@
 /**
- * Typing Detector For Messenger - Content Script (ISOLATED world)
- * Bridges communication between injected.js (page) and background.js (service worker).
+ * Typing Detector - content script, isolated world.
+ * Bridges the page script injected.js and the service worker background.js.
  * Author: havaem
  */
 
@@ -44,7 +44,7 @@
     return true; // async response
   });
 
-  // Events coming up from injected.js (already deduplicated there)
+  // Events from injected.js, already deduplicated there
   window.addEventListener('message', (event) => {
     if (event.source !== window) return;
 

@@ -1,5 +1,5 @@
 /**
- * Typing Detector For Messenger - Background Service Worker (Manifest V3)
+ * Typing Detector - background service worker
  * Stores typing logs, manages the badge indicator and resolves entity IDs to profile UIDs.
  */
 
@@ -62,7 +62,7 @@ async function fetchCanonicalUid(id) {
   return null;
 }
 
-/** Resolve a Meta entity ID (e.g. 6100...) into a canonical profile UID (1000...). */
+/** Resolve a Meta entity ID like 6100... into a canonical profile UID like 1000.... */
 async function resolveCanonicalUid(id) {
   if (!id) return id;
   const strId = String(id).trim();
@@ -158,7 +158,7 @@ async function handleLogTypingEvent(payload) {
   if (!isNewEntry) return;
   showTypingBadge();
 
-  // Entity ID (not 1000...): resolve in the background and patch the stored logs
+  // Not a 1000... ID yet: resolve it in the background and patch the stored logs
   if (!isCanonicalUid(rawSenderId)) {
     const canonical = await resolveCanonicalUid(rawSenderId);
     if (canonical && canonical !== rawSenderId) await updateStoredSenderIds(rawSenderId, canonical);

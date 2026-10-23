@@ -1,5 +1,5 @@
 /**
- * Typing Detector For Messenger - Modern Redesign (by havaem)
+ * Typing Detector - popup.
  * Handles the auto-reply switch, live search, i18n and the typing feed.
  */
 
@@ -130,7 +130,7 @@ const dom = {
   btnModalConfirm: $('btn-modal-confirm')
 };
 
-// element id -> I18N key (textContent)
+// element id to I18N key, applied as textContent
 const TEXT_BINDINGS = [
   ['text-title', 'appTitle'],
   ['text-master-switch', 'masterSwitch'],

@@ -1,7 +1,7 @@
 /**
- * Typing Detector For Messenger - Injected Script (MAIN world)
+ * Typing Detector - page script, main world.
  * Socket, SharedWorker & MessagePort interceptor for Messenger & Facebook.
- * Detects incoming typing indicators (LightSpeed DGW, MQTT fallback) and mirrors
+ * Detects incoming typing indicators from LightSpeed DGW, with MQTT as fallback, and mirrors
  * them back to the sender in direct chats.
  * Author: havaem
  */
@@ -38,7 +38,7 @@ window.__typingDetectorVersion = '1.2.3 (Socket & Worker Interceptor)';
   let debugEnabled = false;
   const debug = (...args) => { if (debugEnabled) console.log('[TypingDetector]', ...args); };
 
-  // Current extension settings (synced from content.js)
+  // Extension settings, synced from content.js
   let settings = { autoReplyEnabled: true };
 
   const eventDedupMap = new Map();   // key -> last logged timestamp
@@ -68,7 +68,7 @@ window.__typingDetectorVersion = '1.2.3 (Socket & Worker Interceptor)';
     }
   });
 
-  /** Resolve a captured ID (e.g. 6100...) into a canonical profile UID (1000...). */
+  /** Resolve a captured ID like 6100... into a canonical profile UID like 1000.... */
   function resolveThreadId(capturedId) {
     if (!capturedId) return capturedId;
     const cleanId = String(capturedId).trim();
@@ -78,14 +78,14 @@ window.__typingDetectorVersion = '1.2.3 (Socket & Worker Interceptor)';
       return cleanId;
     }
 
-    // 1. Current Messenger URL (/t/1000...)
+    // 1. Thread id in the current URL, /t/1000...
     const urlMatch = window.location.pathname.match(THREAD_URL_RE);
     if (urlMatch) {
       idResolutionMap.set(cleanId, urlMatch[1]);
       return urlMatch[1];
     }
 
-    // 2. Profile links visible in the DOM (chat header / conversation list)
+    // 2. Profile links in the DOM, in the chat header or conversation list
     try {
       for (const a of document.querySelectorAll('a[href*="profile.php?id="], a[href*="/user/"]')) {
         const m = (a.getAttribute('href') || '').match(PROFILE_URL_RE);
@@ -101,7 +101,7 @@ window.__typingDetectorVersion = '1.2.3 (Socket & Worker Interceptor)';
     return cleanId;
   }
 
-  /** Current logged-in Facebook user id (cookie or page globals). */
+  /** Logged-in Facebook user id, read from the cookie or page globals. */
   function getCurrentUserId() {
     try {
       const cookieMatch = document.cookie.match(/(?:^|;\s*)c_user=(\d+)/);
@@ -134,8 +134,8 @@ window.__typingDetectorVersion = '1.2.3 (Socket & Worker Interceptor)';
 
   /**
    * Build a Meta LightSpeed DGW outgoing typing-indicator binary packet
-   * (dissected from a real Messenger network packet).
-   * Header: 16 bytes (Part 1: 0f 1b 00 02 00 00 7b 7d, Part 2: 0d 1b 00 len 00)
+   * Dissected from a real network packet.
+   * Header: 16 bytes. Part 1: 0f 1b 00 02 00 00 7b 7d. Part 2: 0d 1b 00 len 00.
    * Body: JSON { app_id, payload: { label: "3", payload: { thread_key, is_typing: 1, ... } }, ... }
    */
   function buildOutgoingTypingPacket(threadKey) {
@@ -166,7 +166,7 @@ window.__typingDetectorVersion = '1.2.3 (Socket & Worker Interceptor)';
       const packet = new Uint8Array(16 + jsonBytes.length);
       // Part 1: {} message
       packet.set([0x0f, 0x1b, 0x00, 0x02, 0x00, 0x00, 0x7b, 0x7d], 0);
-      // Part 2: length (LE) header
+      // Part 2: little-endian length header
       packet.set([0x0d, 0x1b, 0x00, len & 0xff, (len >> 8) & 0xff, (len >> 16) & 0xff, (len >> 24) & 0xff, 0x00], 8);
       packet.set(jsonBytes, 16);
       return packet;
@@ -176,7 +176,7 @@ window.__typingDetectorVersion = '1.2.3 (Socket & Worker Interceptor)';
     }
   }
 
-  /** Send the typing packet to all open WebSockets (or worker ports as fallback). */
+  /** Send the typing packet to all open WebSockets, falling back to worker ports. */
   function sendRawTypingPacket(threadId) {
     try {
       const raw = String(threadId).trim();
@@ -226,9 +226,9 @@ window.__typingDetectorVersion = '1.2.3 (Socket & Worker Interceptor)';
   }
 
   /**
-   * Start (or keep alive) the outgoing typing mirror for a thread: pulse now and
+   * Start the outgoing typing mirror for a thread, or keep it alive: pulse now and
    * every MIRROR_PULSE_INTERVAL_MS. The inactivity timer stops it if we stop
-   * receiving typing signals (safety net when an explicit "stopped" is missed).
+   * receiving typing signals, as a safety net when an explicit stop is missed.
    */
   function startTypingMirror(threadId) {
     const key = String(threadId || '').trim();
@@ -267,12 +267,12 @@ window.__typingDetectorVersion = '1.2.3 (Socket & Worker Interceptor)';
     debug(`stopped typing mirror for thread ${key}`);
   }
 
-  /** Forward a detected typing event (deduplicated) to the content script. */
+  /** Forward a detected typing event to the content script, once per dedup window. */
   function dispatchTypingEvent(senderId, threadId = senderId) {
     senderId = String(senderId || '').trim();
     if (!senderId || senderId === 'undefined' || senderId === 'null') return;
 
-    // Resolve canonical UID (e.g. 6100... -> 1000...)
+    // Resolve the canonical UID, 6100... -> 1000...
     const canonical = resolveThreadId(senderId);
     if (canonical && canonical !== senderId) {
       senderId = canonical;
@@ -392,7 +392,7 @@ window.__typingDetectorVersion = '1.2.3 (Socket & Worker Interceptor)';
   function inspectDecodedPayload(text) {
     if (!text || typeof text !== 'string' || !TYPING_HINT_RE.test(text)) return;
 
-    // 1. LightSpeed DGW (exact protocol match)
+    // 1. LightSpeed DGW, the exact protocol match
     const dgw = parseLightSpeedDGWPayload(text);
     if (dgw) {
       const senderId = resolveDgwTypingTarget(dgw);
@@ -457,7 +457,7 @@ window.__typingDetectorVersion = '1.2.3 (Socket & Worker Interceptor)';
 
   /** Messenger's real-time worker pipeline. */
   function hookWorkersAndPorts() {
-    // A. MessagePort prototype (catches all incoming worker communications)
+    // A. MessagePort prototype, which sees all incoming worker traffic
     if (window.MessagePort && MessagePort.prototype) {
       const origPostMessage = MessagePort.prototype.postMessage;
       MessagePort.prototype.postMessage = function () {
@@ -526,7 +526,7 @@ window.__typingDetectorVersion = '1.2.3 (Socket & Worker Interceptor)';
 
   window.__typingDetectorInspect = () => console.log('[TypingDetector]', window.__typingDetectorStatus());
 
-  /** Send a single typing pulse to a thread (defaults to the open chat). */
+  /** Send one typing pulse to a thread, defaulting to the open chat. */
   window.__typingDetectorSendAutoReply = (threadId) => {
     let target = threadId ? String(threadId).trim() : '';
     if (!target) {
