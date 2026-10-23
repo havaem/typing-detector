@@ -2,14 +2,12 @@
   "manifest_version": 3,
   "name": "Typing Detector For Messenger",
   "version": "1.2.3",
-  "description": "Guess who is typing to you? Real-time typing status detector & logger for Facebook & Messenger. Created by havaem.",
+  "description": "Real-time typing detector for Facebook chats.",
   "author": "havaem",
   "permissions": [
     "storage"
   ],
   "host_permissions": [
-    "https://messenger.com/*",
-    "https://*.messenger.com/*",
     "https://facebook.com/*",
     "https://*.facebook.com/*"
   ],
@@ -29,8 +27,6 @@
   "content_scripts": [
     {
       "matches": [
-        "https://messenger.com/*",
-        "https://*.messenger.com/*",
         "https://facebook.com/*",
         "https://*.facebook.com/*"
       ],
@@ -40,8 +36,6 @@
     },
     {
       "matches": [
-        "https://messenger.com/*",
-        "https://*.messenger.com/*",
         "https://facebook.com/*",
         "https://*.facebook.com/*"
       ],
@@ -56,8 +50,6 @@
         "icons/*"
       ],
       "matches": [
-        "https://messenger.com/*",
-        "https://*.messenger.com/*",
         "https://facebook.com/*",
         "https://*.facebook.com/*"
       ]

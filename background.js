@@ -1,230 +1,203 @@
 /**
  * Typing Detector For Messenger - Background Service Worker (Manifest V3)
- * Stores typing logs, manages badge indicators, and provides storage persistence.
+ * Stores typing logs, manages the badge indicator and resolves entity IDs to profile UIDs.
  */
 
 const MAX_LOGS = 200;
+const DEDUP_WINDOW_MS = 6000;
+const BADGE_MS = 4000;
+const BADGE_COLOR = '#0084FF'; // Messenger blue
+
 const CANONICAL_UID_RE = /^1000\d{10,12}$/;
 const REDIRECT_UID_RE = /(?:id=|\/profile\.php\?id=|\/user\/)(1000\d{10,12})/;
+const ENTITY_ID_HTML_RES = [
+  /"entity_id":"(1000\d{10,12})"/i,
+  /"userID":"(1000\d{10,12})"/i,
+  /\b(1000\d{10,12})\b/
+];
 const BOGUS_NAME_RE = /^(?:create story|tạo tin|messenger user|stories|reels)$/i;
 
-const uidResolutionCache = new Map();
+const DEFAULT_SETTINGS = { autoReplyEnabled: true };
 
-/**
- * Format timestamp into display string (HH:MM:SS)
- */
+const uidResolutionCache = new Map();
+const pendingResolutions = new Map(); // id -> in-flight promise
+let badgeTimer = null;
+let storageQueue = Promise.resolve(); // serialises read-modify-write on `logs`
+
+const isCanonicalUid = (id) => CANONICAL_UID_RE.test(String(id));
+
 function formatTimeString(ts) {
   const d = new Date(ts);
   const pad = (n) => String(n).padStart(2, '0');
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
-function isCanonicalUid(id) {
-  return CANONICAL_UID_RE.test(String(id));
-}
-
-function extractCanonicalFromHtml(html) {
-  const match = html.match(/"entity_id":"(1000\d{10,12})"/i) ||
-                html.match(/"userID":"(1000\d{10,12})"/i) ||
-                html.match(/\b(1000\d{10,12})\b/);
-  return match ? (match[1] || match[0]) : null;
-}
-
 /**
- * Resolve Meta entity ID (e.g. 6100...) into canonical profile UID (1000...)
+ * Run a read-modify-write on stored logs one at a time so concurrent events
+ * can't overwrite each other. `mutate` receives the logs array and returns the
+ * array to save, or null to skip saving.
  */
+function updateLogs(mutate) {
+  storageQueue = storageQueue
+    .then(async () => {
+      const { logs } = await chrome.storage.local.get(['logs']);
+      const next = mutate(Array.isArray(logs) ? logs : []);
+      if (next) await chrome.storage.local.set({ logs: next });
+    })
+    .catch((err) => console.warn('[TypingDetector SW] storage update failed', err));
+  return storageQueue;
+}
+
+async function fetchCanonicalUid(id) {
+  const res = await fetch(`https://www.facebook.com/${id}`);
+
+  const urlMatch = res.url && res.url.match(REDIRECT_UID_RE);
+  if (urlMatch) return urlMatch[1];
+
+  const html = await res.text();
+  for (const re of ENTITY_ID_HTML_RES) {
+    const match = html.match(re);
+    if (match) return match[1];
+  }
+  return null;
+}
+
+/** Resolve a Meta entity ID (e.g. 6100...) into a canonical profile UID (1000...). */
 async function resolveCanonicalUid(id) {
   if (!id) return id;
   const strId = String(id).trim();
-  if (uidResolutionCache.has(strId)) {
-    return uidResolutionCache.get(strId);
-  }
+
+  if (uidResolutionCache.has(strId)) return uidResolutionCache.get(strId);
   if (isCanonicalUid(strId)) {
     uidResolutionCache.set(strId, strId);
     return strId;
   }
 
-  try {
-    const res = await fetch(`https://www.facebook.com/${strId}`, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-      }
-    });
-
-    let canonical = null;
-    if (res.url) {
-      const urlMatch = res.url.match(REDIRECT_UID_RE);
-      if (urlMatch) canonical = urlMatch[1];
-    }
-    if (!canonical) {
-      canonical = extractCanonicalFromHtml(await res.text());
-    }
-
-    if (canonical) {
-      uidResolutionCache.set(strId, canonical);
-      console.log(`[TypingDetector SW] 💡 Resolved entity "${strId}" ➔ Canonical UID "${canonical}"`);
-      return canonical;
-    }
-  } catch (err) {
-    console.warn('[TypingDetector SW] Error resolving UID for ' + strId, err);
+  // Share one fetch between concurrent requests for the same id
+  if (!pendingResolutions.has(strId)) {
+    const task = fetchCanonicalUid(strId)
+      .then((canonical) => {
+        if (canonical) uidResolutionCache.set(strId, canonical);
+        return canonical || strId;
+      })
+      .catch((err) => {
+        console.warn(`[TypingDetector SW] Error resolving UID for ${strId}`, err);
+        return strId;
+      })
+      .finally(() => pendingResolutions.delete(strId));
+    pendingResolutions.set(strId, task);
   }
-
-  return strId;
+  return pendingResolutions.get(strId);
 }
 
-/**
- * Show a temporary "..." live indicator badge on the extension icon
- */
 function showTypingBadge() {
   chrome.action.setBadgeText({ text: '...' });
-  setTimeout(() => {
-    chrome.action.setBadgeText({ text: '' });
-  }, 4000);
+  clearTimeout(badgeTimer);
+  badgeTimer = setTimeout(() => chrome.action.setBadgeText({ text: '' }), BADGE_MS);
 }
 
-/**
- * Replace captured entity IDs with their resolved canonical UID in stored logs
- */
+function clearBadge() {
+  clearTimeout(badgeTimer);
+  chrome.action.setBadgeText({ text: '' });
+}
+
 function updateStoredSenderIds(fromId, toId) {
-  chrome.storage.local.get(['logs'], (data) => {
-    const currentLogs = Array.isArray(data.logs) ? data.logs : [];
+  return updateLogs((logs) => {
     let updated = false;
-    const nextLogs = currentLogs.map((item) => {
+    const next = logs.map((item) => {
       if (item.senderId === fromId || item.name === fromId) {
         updated = true;
         return { ...item, senderId: toId, name: toId };
       }
       return item;
     });
-    if (updated) {
-      chrome.storage.local.set({ logs: nextLogs });
-    }
+    return updated ? next : null;
   });
 }
 
-/**
- * Process and append a pure socket typing event to chrome.storage.local
- */
-function handleLogTypingEvent(rawPayload) {
-  if (!rawPayload || (!rawPayload.senderId && !rawPayload.name)) return;
+async function handleLogTypingEvent(payload) {
+  if (!payload || (!payload.senderId && !payload.name)) return;
+  if (payload.isGroup) return;
 
-  const rawSenderId = String(rawPayload.senderId || rawPayload.name).trim();
+  const rawSenderId = String(payload.senderId || payload.name).trim();
   if (!rawSenderId || BOGUS_NAME_RE.test(rawSenderId)) return;
 
-  // Use cached canonical UID if available
   const senderId = uidResolutionCache.get(rawSenderId) || rawSenderId;
   const now = Date.now();
-
-  const newLogEntry = {
-    id: rawPayload.id || `${now}_${Math.random().toString(36).substring(2, 9)}`,
+  const entry = {
+    id: payload.id || `${now}_${Math.random().toString(36).substring(2, 9)}`,
     senderId,
-    threadId: rawPayload.threadId || senderId,
+    threadId: payload.threadId || senderId,
     name: senderId,
-    receiver: String(rawPayload.receiver || 'You').trim(),
-    isGroup: !!rawPayload.isGroup,
-    status: rawPayload.status || 'typing',
-    timestamp: rawPayload.timestamp || now,
-    timeStr: rawPayload.timeStr || formatTimeString(now)
+    receiver: String(payload.receiver || 'You').trim(),
+    isGroup: false,
+    status: payload.status || 'typing',
+    timestamp: payload.timestamp || now,
+    timeStr: payload.timeStr || formatTimeString(now)
   };
 
-  chrome.storage.local.get(['logs'], (res) => {
-    let logs = Array.isArray(res.logs) ? res.logs : [];
+  let isNewEntry = false;
+  await updateLogs((logs) => {
+    // Same sender as the newest log within the window: just refresh its timestamp
+    const top = logs[0];
+    const isSameEntity = top &&
+      (top.senderId || top.name) === entry.senderId &&
+      top.receiver === entry.receiver &&
+      !top.isGroup;
 
-    // Deduplication check: if top log has the same sender/receiver within 6s, update its timestamp
-    const topLog = logs[0];
-    const isSameEntity = topLog &&
-      (topLog.senderId || topLog.name) === newLogEntry.senderId &&
-      topLog.receiver === newLogEntry.receiver &&
-      topLog.isGroup === newLogEntry.isGroup;
-
-    if (isSameEntity && Math.abs(newLogEntry.timestamp - topLog.timestamp) < 6000) {
-      topLog.timestamp = newLogEntry.timestamp;
-      topLog.timeStr = newLogEntry.timeStr;
-      chrome.storage.local.set({ logs });
-      return;
+    if (isSameEntity && Math.abs(entry.timestamp - top.timestamp) < DEDUP_WINDOW_MS) {
+      top.timestamp = entry.timestamp;
+      top.timeStr = entry.timeStr;
+      return logs;
     }
 
-    // Prepend new log (newest first) and keep within capacity
-    logs.unshift(newLogEntry);
-    if (logs.length > MAX_LOGS) {
-      logs = logs.slice(0, MAX_LOGS);
-    }
-
-    chrome.storage.local.set({ logs }, () => {
-      console.log(`[TypingDetector SW] 💾 Saved typing event for "${newLogEntry.senderId}". Total logs: ${logs.length}`);
-    });
-
-    showTypingBadge();
-
-    // If sender was an entity ID (not 1000...), asynchronously resolve and update storage
-    if (!isCanonicalUid(rawSenderId)) {
-      resolveCanonicalUid(rawSenderId).then((canonical) => {
-        if (canonical && canonical !== rawSenderId) {
-          updateStoredSenderIds(rawSenderId, canonical);
-        }
-      });
-    }
+    isNewEntry = true;
+    return [entry, ...logs].slice(0, MAX_LOGS); // newest first, capped
   });
+
+  if (!isNewEntry) return;
+  showTypingBadge();
+
+  // Entity ID (not 1000...): resolve in the background and patch the stored logs
+  if (!isCanonicalUid(rawSenderId)) {
+    const canonical = await resolveCanonicalUid(rawSenderId);
+    if (canonical && canonical !== rawSenderId) await updateStoredSenderIds(rawSenderId, canonical);
+  }
 }
 
-/**
- * Handle messages from content script or popup
- */
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || !message.action) return false;
 
   switch (message.action) {
-    case 'RESOLVE_UID': {
-      const id = String(message.id || '').trim();
-      resolveCanonicalUid(id).then((canonicalId) => {
-        sendResponse({ canonicalId });
-      });
-      return true; // Keep channel open for async response
-    }
+    case 'RESOLVE_UID':
+      resolveCanonicalUid(String(message.id || '').trim()).then((canonicalId) => sendResponse({ canonicalId }));
+      return true; // async response
 
     case 'LOG_TYPING_EVENT':
-      console.log('[TypingDetector SW] 🔔 Received LOG_TYPING_EVENT:', message.payload);
       handleLogTypingEvent(message.payload);
       sendResponse({ success: true });
       return false;
 
     case 'CLEAR_HISTORY':
-      chrome.storage.local.set({ logs: [] }, () => {
-        chrome.action.setBadgeText({ text: '' });
+      updateLogs(() => []).then(() => {
+        clearBadge();
         sendResponse({ success: true });
       });
-      return true; // Keep channel open for async response
-
-    case 'GET_LOGS':
-      chrome.storage.local.get(['logs'], (data) => {
-        sendResponse({ logs: data.logs || [] });
-      });
-      return true;
+      return true; // async response
   }
 
   return false;
 });
 
-// Initialize extension defaults on install or update
-chrome.runtime.onInstalled.addListener(() => {
-  chrome.storage.local.get(['settings', 'language', 'filter', 'logs'], (res) => {
-    const updates = {};
+chrome.action.setBadgeBackgroundColor({ color: BADGE_COLOR });
 
-    if (!res.settings) {
-      updates.settings = {
-        typingWhenSomeoneIsTyping: true,
-        typingWhenGroupParticipantIsTyping: false
-      };
-    }
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.storage.local.get(['settings', 'language', 'logs'], (res) => {
+    const updates = {};
+    if (!res.settings) updates.settings = DEFAULT_SETTINGS;
     if (!res.language) updates.language = 'en';
-    if (!res.filter) updates.filter = 'all';
     if (!Array.isArray(res.logs)) updates.logs = [];
 
-    if (Object.keys(updates).length > 0) {
-      chrome.storage.local.set(updates);
-    }
+    if (Object.keys(updates).length > 0) chrome.storage.local.set(updates);
   });
-
-  // Set badge background color to Messenger blue
-  chrome.action.setBadgeBackgroundColor({ color: '#0084FF' });
 });
