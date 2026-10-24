@@ -13,7 +13,7 @@ const REDIRECT_UID_RE = /(?:id=|\/profile\.php\?id=|\/user\/)(1000\d{10,12})/;
 const ENTITY_ID_HTML_RES = [
   /"entity_id":"(1000\d{10,12})"/i,
   /"userID":"(1000\d{10,12})"/i,
-  /\b(1000\d{10,12})\b/
+  /"profile_id":\s*"?(1000\d{10,12})"?/i
 ];
 const BOGUS_NAME_RE = /^(?:create story|tạo tin|messenger user|stories|reels)$/i;
 const INVALID_PROFILE_NAME_RE = /^(?:facebook|messenger|meta|log in|log into facebook|log in to facebook|login|sign up|đăng nhập|đăng nhập facebook|đăng ký|content not found|page not found|không tìm thấy nội dung|không tìm thấy trang|hiện không xem được nội dung này|this content isn't available right now|this content isn't available at the moment|you're temporarily blocked|you’re temporarily blocked|bạn tạm thời bị chặn|error|lỗi|home|trang chủ|watch|marketplace|groups|nhóm|gaming|notifications|thông báo|create story|tạo tin|messenger user|stories|reels|người dùng facebook|facebook user)$/i;
@@ -149,17 +149,17 @@ function updateLogs(mutate) {
 }
 
 async function fetchCanonicalUid(id) {
-  const res = await fetch(`https://www.facebook.com/${id}`);
+  const res = await fetch(`https://www.facebook.com/${encodeURIComponent(id)}`, {
+    headers: HTML_FETCH_HEADERS
+  });
 
   const urlMatch = res.url && res.url.match(REDIRECT_UID_RE);
   if (urlMatch) return urlMatch[1];
 
   const html = await res.text();
-  for (const re of ENTITY_ID_HTML_RES) {
-    const match = html.match(re);
-    if (match) return match[1];
-  }
-  return null;
+  const viewerMatch = html.match(/"USER_ID":"(\d+)"/) || html.match(/"ACCOUNT_ID":"(\d+)"/);
+  const viewerId = viewerMatch ? viewerMatch[1] : null;
+  return extractCanonicalUidFromHtml(html, viewerId);
 }
 
 async function fetchProfileInfo(id) {

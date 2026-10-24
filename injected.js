@@ -96,7 +96,7 @@ window.__typingDetectorVersion = '1.2.5 (E2EE & Socket Interceptor)';
     }
   });
 
-  /** Resolve captured ID like 6100... or thread_fbid into canonical profile UID like 1000.... */
+  /** Resolve captured ID like 6100... into canonical profile UID like 1000.... */
   function resolveThreadId(capturedId) {
     if (!capturedId) return capturedId;
     const cleanId = String(capturedId).replace(/@msgr$/, '').trim();
@@ -107,43 +107,29 @@ window.__typingDetectorVersion = '1.2.5 (E2EE & Socket Interceptor)';
       return idResolutionMap.get(cleanId);
     }
 
-    // Always request background profile fetch resolution for non-canonical IDs
+    // Request background profile fetch resolution for non-canonical IDs
     postToContent({ type: 'RESOLVE_UID', id: cleanId });
+    return cleanId;
+  }
 
-    // Entity IDs starting with 61... resolve reliably via background fetch; avoid binding them to a different open chat tab
-    if (/^61\d{10,14}$/.test(cleanId)) {
-      return cleanId;
-    }
-
-    // 1. Check current Messenger URL, /t/1000... or /messages/t/1000...
-    const urlMatch = window.location.pathname.match(THREAD_URL_RE);
-    if (urlMatch && urlMatch[1]) {
-      return urlMatch[1];
-    }
-
-    // 2. Check DOM profile links inside open chat tabs or dialogs only
+  /** Find canonical UID from open Messenger ChatTab DOM only when needed for E2EE mirror. */
+  function getOpenChatTabUid() {
     try {
+      const urlMatch = window.location.pathname.match(THREAD_URL_RE);
+      if (urlMatch && urlMatch[1]) return urlMatch[1];
+
       const myId = getCurrentUserId();
       const chatLinks = document.querySelectorAll(
-        '[data-pagelet*="ChatTab"] a[href*="profile.php?id="], [data-pagelet*="ChatTab"] a[href*="/user/"], ' +
-        '[role="dialog"] a[href*="profile.php?id="], [role="dialog"] a[href*="/user/"], ' +
-        '[role="main"] a[href*="profile.php?id="], [role="main"] a[href*="/user/"]'
+        '[data-pagelet*="ChatTab"] a[href*="profile.php?id="], [data-pagelet*="ChatTab"] a[href*="/user/"]'
       );
       for (const a of chatLinks) {
         const m = (a.getAttribute('href') || '').match(PROFILE_URL_RE);
         if (m && m[1] && (!myId || String(m[1]) !== String(myId))) {
-          rememberContactUid(m[1]);
           return m[1];
         }
       }
     } catch (e) {}
-
-    // 3. Fallback to most recently synced E2EE contact UID in Worker
-    if (recentContactUids.length > 0) {
-      return recentContactUids[0];
-    }
-
-    return cleanId;
+    return null;
   }
 
   function formatTimeString(ts) {
@@ -304,25 +290,21 @@ window.__typingDetectorVersion = '1.2.5 (E2EE & Socket Interceptor)';
         targets.add(raw);
       }
 
-      const resolved = resolveThreadId(raw);
-      if (resolved && CANONICAL_UID_RE.test(resolved) && (!myId || resolved !== String(myId))) {
-        targets.add(resolved);
-      }
-
-      for (const [capturedId, canonicalId] of idResolutionMap.entries()) {
-        if (CANONICAL_UID_RE.test(canonicalId) && (capturedId === raw || canonicalId === raw)) {
-          if (!myId || canonicalId !== String(myId)) {
-            targets.add(canonicalId);
-          }
+      if (idResolutionMap.has(raw)) {
+        const mapped = idResolutionMap.get(raw);
+        if (CANONICAL_UID_RE.test(mapped) && (!myId || mapped !== String(myId))) {
+          targets.add(mapped);
         }
       }
 
-      if (targets.size === 0 && recentContactUids.length > 0) {
-        targets.add(recentContactUids[0]);
+      if (targets.size === 0 && !/^61\d{10,14}$/.test(raw)) {
+        const chatTabUid = getOpenChatTabUid();
+        if (chatTabUid) targets.add(chatTabUid);
+        if (recentContactUids.length > 0) targets.add(recentContactUids[0]);
       }
 
-      if (targets.size === 0 && raw) {
-        targets.add(raw);
+      if (targets.size === 0) {
+        return false;
       }
 
       let sent = 0;
@@ -624,41 +606,51 @@ window.__typingDetectorVersion = '1.2.5 (E2EE & Socket Interceptor)';
   function parseLightSpeedDGWPayload(rawText) {
     if (!rawText) return null;
 
-    if (
-      rawText.includes('updateTypingIndicator') ||
-      rawText.includes('TypingIndicator') ||
-      rawText.includes('typing_indicator')
-    ) {
-      const searchRe = /(?:update)?[Tt]yping_?[Ii]ndicator/g;
-      let match;
-      while ((match = searchRe.exec(rawText)) !== null) {
-        const windowText = rawText.slice(match.index, match.index + 380);
-        // Ignore outgoing telemetry events like send_typing_indicators
-        if (windowText.startsWith('typing_indicators')) continue;
+    if (rawText.includes('updateTypingIndicator')) {
+      // 1. Try structured JSON parse first (trimming any trailing null bytes)
+      try {
+        const jsonStart = rawText.indexOf('{');
+        const jsonEnd = rawText.lastIndexOf('}');
+        if (jsonStart !== -1 && jsonEnd > jsonStart) {
+          const outer = JSON.parse(rawText.slice(jsonStart, jsonEnd + 1));
+          if (outer && outer.payload) {
+            const inner = typeof outer.payload === 'string' ? JSON.parse(outer.payload) : outer.payload;
+            const steps = inner && Array.isArray(inner.step) ? inner.step : [];
+            for (const item of steps) {
+              if (Array.isArray(item) && item.includes('updateTypingIndicator')) {
+                const idOf = (ref) => String((Array.isArray(ref) ? (ref[1] ?? ref[0]) : ref) || '').trim();
+                const idA = idOf(item[2]);
+                const idB = idOf(item[3]) || idA;
+                if (/^\d{10,20}$/.test(idA)) {
+                  return { idA, idB, isTyping: item[4] === true };
+                }
+              }
+            }
+          }
+        }
+      } catch (e) {}
 
-        const ids = [];
-        const idRe = /\b(\d{10,20})\b/g;
-        let idMatch;
-        while ((idMatch = idRe.exec(windowText)) !== null) {
-          ids.push(idMatch[1]);
-        }
-        const boolMatch = windowText.match(/\b(true|false)\b/);
-        if (ids.length >= 1 && boolMatch) {
-          return {
-            idA: ids[0],
-            idB: ids[1] || ids[0],
-            isTyping: boolMatch[1] === 'true'
-          };
-        }
+      // 2. Exact regex match on the updateTypingIndicator tuple
+      const stepRe = /updateTypingIndicator\\?",\s*(?:\[\s*19\s*,\s*\\?"(\d{10,20})\\?"\s*\]|\\?"(\d{10,20})\\?"|(\d{10,20}))\s*,\s*(?:\[\s*19\s*,\s*\\?"(\d{10,20})\\?"\s*\]|\\?"(\d{10,20})\\?"|(\d{10,20}))\s*,\s*(true|false)/;
+      const m = rawText.match(stepRe);
+      if (m) {
+        const idA = m[1] || m[2] || m[3];
+        const idB = m[4] || m[5] || m[6] || idA;
+        return {
+          idA,
+          idB,
+          isTyping: m[7] === 'true'
+        };
       }
     }
 
-    // Check for incoming E2EE WA chatState from Worker
+    // 3. Incoming E2EE WA chatState from Worker (must explicitly contain chatState/ChatState and @msgr)
     if (
       !rawText.includes('sendChatStateFromComposer') &&
-      (rawText.includes('@msgr') || rawText.includes('chatState') || rawText.includes('ChatState') || rawText.includes('composing'))
+      (rawText.includes('chatState') || rawText.includes('ChatState')) &&
+      rawText.includes('@msgr')
     ) {
-      const jidMatch = rawText.match(/\b(1000\d{10,13})@msgr\b/) || rawText.match(/\b(1000\d{10,13})\b/);
+      const jidMatch = rawText.match(/\b(1000\d{10,13})@msgr\b/);
       const stateMatch = rawText.match(/\b(typing|composing|idle|paused)\b/i);
       if (jidMatch && stateMatch) {
         const stateStr = stateMatch[1].toLowerCase();
@@ -713,12 +705,6 @@ window.__typingDetectorVersion = '1.2.5 (E2EE & Socket Interceptor)';
 
     const resolved = resolveThreadId(senderId);
     if (resolved && isTargetCanonical(resolved)) {
-      if (senderId && !CANONICAL_UID_RE.test(senderId)) {
-        idResolutionMap.set(senderId, resolved);
-      }
-      if (threadId && !CANONICAL_UID_RE.test(threadId)) {
-        idResolutionMap.set(threadId, resolved);
-      }
       senderId = resolved;
       threadId = resolved;
     }
@@ -737,21 +723,11 @@ window.__typingDetectorVersion = '1.2.5 (E2EE & Socket Interceptor)';
       return;
     }
 
-    const allText = text + ' ' + tokenStrings.join(' ');
-
-    // Harvest any canonical UIDs paired with thread IDs in sync packets
+    const allText = tokenStrings.length > 0 ? (text + ' ' + tokenStrings.join(' ')) : text;
     const myId = getCurrentUserId();
-    const uidMatches = allText.match(UID_1000_GLOBAL_RE);
-    if (uidMatches) {
-      for (const u of uidMatches) {
-        if (!myId || String(u) !== String(myId)) {
-          rememberContactUid(u);
-        }
-      }
-    }
 
     // 1. Direct LightSpeed DGW / MAW Worker updateTypingIndicator match
-    const dgw = parseLightSpeedDGWPayload(text) || parseLightSpeedDGWPayload(allText);
+    const dgw = parseLightSpeedDGWPayload(text) || (tokenStrings.length > 0 ? parseLightSpeedDGWPayload(allText) : null);
     if (dgw) {
       const target = resolveDgwTypingTarget(dgw);
       if (!target) return;
@@ -771,21 +747,8 @@ window.__typingDetectorVersion = '1.2.5 (E2EE & Socket Interceptor)';
       return;
     }
 
-    // 2. Fallback to MQTT and legacy topics
-    const hasTypingKeyword = /\b(?:typ|typing|is_typing|isTyping|t_typ|set_typing|thread_typing|composing)\b/i.test(allText) ||
-                             allText.includes('/t_typ') ||
-                             allText.includes('/orca_typing_notifications');
-
-    const hasTypingState = allText.includes('"st":1') ||
-                           allText.includes('"st": 1') ||
-                           allText.includes('"state":1') ||
-                           allText.includes('"state": 1') ||
-                           allText.includes('"is_typing":true') ||
-                           allText.includes('"is_typing": 1') ||
-                           allText.includes('"isTyping":true') ||
-                           allText.includes('"type":"typ"');
-
-    if (hasTypingKeyword || hasTypingState) {
+    // 2. Fallback strictly for MQTT typing topics (/t_typ or /orca_typing_notifications)
+    if (allText.includes('/t_typ') || allText.includes('/orca_typing_notifications')) {
       try {
         const matches = allText.match(/\{[^{}]*(?:"sender_fbid"|"sender_id"|"thread_fbid"|"from"|"st"|"state")[^{}]*\}/g);
         if (matches) {
@@ -793,8 +756,8 @@ window.__typingDetectorVersion = '1.2.5 (E2EE & Socket Interceptor)';
             try {
               const obj = JSON.parse(m);
               const state = obj.st !== undefined ? obj.st : (obj.state !== undefined ? obj.state : obj.is_typing);
-              const isStart = state === 1 || state === true || state === 'typing' || state === 'composing' || obj.type === 'typ';
-              const isStop = state === 0 || state === false || state === 'idle' || state === 'paused';
+              const isStart = state === 1 || state === true || obj.type === 'typ';
+              const isStop = state === 0 || state === false;
               if (!isStart && !isStop) continue;
 
               const senderFbid = obj.sender_fbid || obj.sender_id || obj.from;
@@ -802,15 +765,18 @@ window.__typingDetectorVersion = '1.2.5 (E2EE & Socket Interceptor)';
               if (myId && String(senderFbid) === String(myId)) {
                 return;
               }
+              const threadFbid = obj.thread_fbid || obj.thread_id || obj.to;
+              if (threadFbid && senderFbid && String(threadFbid) !== String(senderFbid)) {
+                return;
+              }
               const senderId = String(senderFbid).replace(/@msgr$/, '');
-              const threadId = obj.thread_fbid || obj.thread_id || obj.to ? String(obj.thread_fbid || obj.thread_id || obj.to) : senderId;
-              const isGroup = false;
+              const threadId = threadFbid ? String(threadFbid) : senderId;
 
               if (isStart) {
-                dispatchTypingEvent({ senderId, threadId, isGroup });
-                startTypingMirror(senderId, isGroup);
+                dispatchTypingEvent({ senderId, threadId, isGroup: false });
+                startTypingMirror(senderId, false);
               } else {
-                stopTypingMirror(senderId, isGroup);
+                stopTypingMirror(senderId, false);
               }
               return;
             } catch (jsonErr) {}
@@ -828,31 +794,15 @@ window.__typingDetectorVersion = '1.2.5 (E2EE & Socket Interceptor)';
       const str = safeStringify(obj);
       if (!str) return;
       if (
-        str.includes('TypingIndicator') ||
-        str.includes('typing_indicator') ||
-        str.includes('chatState') ||
-        str.includes('ChatState') ||
-        str.includes('composing') ||
+        str.includes('updateTypingIndicator') ||
+        ((str.includes('chatState') || str.includes('ChatState')) && str.includes('@msgr')) ||
         str.includes('/t_typ') ||
-        str.includes('"st":1') ||
-        str.includes('"state":1') ||
-        str.includes('"state":"typing"')
+        str.includes('/orca_typing_notifications')
       ) {
         if (debugEnabled) {
           debug(`[${sourceTag}] matching object payload:`, str.slice(0, 400));
         }
         inspectDecodedPayload(str, sourceTag);
-      } else {
-        // Still harvest any 1000... UIDs from worker sync messages
-        const myId = getCurrentUserId();
-        const uidMatches = str.match(UID_1000_GLOBAL_RE);
-        if (uidMatches) {
-          for (const u of uidMatches) {
-            if (!myId || String(u) !== String(myId)) {
-              rememberContactUid(u);
-            }
-          }
-        }
       }
     } catch (e) {}
   }
