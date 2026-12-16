@@ -7,7 +7,7 @@
  */
 
 window.__typingDetectorReady = true;
-window.__typingDetectorVersion = '1.2.5 (E2EE & Socket Interceptor)';
+window.__typingDetectorVersion = '1.3.0';
 
 (() => {
   // Prevent duplicate execution
