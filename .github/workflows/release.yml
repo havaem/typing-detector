@@ -43,7 +43,7 @@ jobs:
           RELEASE_VERSION: ${{ steps.meta.outputs.version }}
         run: |
           STAGE_DIR="$(mktemp -d)"
-          cp manifest.json background.js content.js injected.js popup.html popup.css popup.js "$STAGE_DIR/"
+          cp manifest.json LICENSE background.js content.js injected.js popup.html popup.css popup.js "$STAGE_DIR/"
           cp -r icons "$STAGE_DIR/"
 
           STAGE_DIR="$STAGE_DIR" node << 'EOF'

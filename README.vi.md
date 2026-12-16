@@ -10,6 +10,7 @@
 [![Pure JavaScript](https://img.shields.io/badge/Vanilla%20JS-Zero%20Dependencies-F59E0B?style=flat-square&logo=javascript&logoColor=white)](#kiến-trúc-hoạt-động)
 [![Privacy](https://img.shields.io/badge/Quyền%20riêng%20tư-100%25%20Cục%20bộ-16A34A?style=flat-square)](#quyền-riêng-tư--bảo-mật)
 [![Languages](https://img.shields.io/badge/Giao%20diện-Tiếng%20Việt%20%7C%20English-475569?style=flat-square)](#tính-năng-nổi-bật)
+[![License: MIT](https://img.shields.io/badge/Giấy%20phép-MIT-0F172A?style=flat-square)](LICENSE)
 
 **[English](README.md)** · **Tiếng Việt**
 
@@ -131,5 +132,5 @@ flowchart LR
 ---
 
 <div align="center">
-  <sub>Phát triển bởi <a href="https://github.com/havaem">@havaem</a></sub>
+  <sub>Phát triển bởi <a href="https://github.com/havaem">@havaem</a> · Phát hành theo giấy phép <a href="LICENSE">MIT</a></sub>
 </div>

@@ -10,6 +10,7 @@
 [![Pure JavaScript](https://img.shields.io/badge/Vanilla%20JS-Zero%20Dependencies-F59E0B?style=flat-square&logo=javascript&logoColor=white)](#architecture)
 [![Privacy](https://img.shields.io/badge/Privacy-100%25%20Local-16A34A?style=flat-square)](#privacy--security)
 [![Languages](https://img.shields.io/badge/UI-English%20%7C%20Ti%E1%BA%BFng%20Vi%E1%BB%87t-475569?style=flat-square)](#key-features)
+[![License: MIT](https://img.shields.io/badge/License-MIT-0F172A?style=flat-square)](LICENSE)
 
 **English** · **[Tiếng Việt](README.vi.md)**
 
@@ -131,5 +132,5 @@ flowchart LR
 ---
 
 <div align="center">
-  <sub>Built by <a href="https://github.com/havaem">@havaem</a></sub>
+  <sub>Built by <a href="https://github.com/havaem">@havaem</a> · Released under the <a href="LICENSE">MIT License</a></sub>
 </div>
