@@ -96,12 +96,12 @@ flowchart LR
 
 ## Cài đặt
 
-1. Tải mã nguồn hoặc clone repository:
+1. Tải bản **`typing-detector-v*.zip`** mới nhất trong mục [**Releases**](https://github.com/havaem/typing-detector/releases) rồi giải nén, hoặc clone repository:
    ```bash
    git clone https://github.com/havaem/typing-detector.git
    ```
 2. Mở `chrome://extensions` trên Chrome (hoặc `edge://extensions` / `brave://extensions`) và bật **Developer mode** (Chế độ nhà phát triển) ở góc trên bên phải.
-3. Nhấn **Load unpacked** (Tải tiện ích đã giải nén) và chọn thư mục `typing-detector`.
+3. Nhấn **Load unpacked** (Tải tiện ích đã giải nén) và chọn thư mục vừa giải nén.
 4. Đăng nhập [facebook.com](https://www.facebook.com) hoặc tải lại tab Facebook đang mở để script `document_start` bắt đầu theo dõi.
 
 ---

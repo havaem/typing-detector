@@ -1,0 +1,80 @@
+name: Release Extension
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Package & Publish Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract tag metadata
+        id: meta
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          IS_PRERELEASE="false"
+          if [[ "$TAG" == *"-"* ]]; then
+            IS_PRERELEASE="true"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "prerelease=${IS_PRERELEASE}" >> "$GITHUB_OUTPUT"
+
+      - name: Validate JavaScript syntax and manifest
+        run: |
+          for file in background.js content.js injected.js popup.js; do
+            node --check "$file"
+          done
+          node -e "JSON.parse(require('fs').readFileSync('manifest.json', 'utf8'))"
+
+      - name: Build clean extension package
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          STAGE_DIR="$(mktemp -d)"
+          cp manifest.json background.js content.js injected.js popup.html popup.css popup.js "$STAGE_DIR/"
+          cp -r icons "$STAGE_DIR/"
+
+          STAGE_DIR="$STAGE_DIR" node << 'EOF'
+          const fs = require('fs');
+          const path = require('path');
+          const manifestPath = path.join(process.env.STAGE_DIR, 'manifest.json');
+          const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+          const cleanVer = (process.env.RELEASE_VERSION || '').split('-')[0];
+          if (/^\d+(\.\d+){0,3}$/.test(cleanVer)) {
+            manifest.version = cleanVer;
+            fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
+          }
+          EOF
+
+          ZIP_NAME="typing-detector-${RELEASE_TAG}.zip"
+          (cd "$STAGE_DIR" && zip -r "$GITHUB_WORKSPACE/$ZIP_NAME" .)
+          sha256sum "$ZIP_NAME" > SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Typing Detector ${{ steps.meta.outputs.tag }}
+          tag_name: ${{ steps.meta.outputs.tag }}
+          prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
+          generate_release_notes: true
+          body: |
+            ### Quick Install
+            1. Download **`typing-detector-${{ steps.meta.outputs.tag }}.zip`** below and extract it to a folder.
+            2. Open `chrome://extensions` and enable **Developer mode**.
+            3. Click **Load unpacked** and select the extracted folder.
+            4. Open or reload [facebook.com](https://www.facebook.com).
+          files: |
+            typing-detector-${{ steps.meta.outputs.tag }}.zip
+            SHA256SUMS.txt

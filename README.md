@@ -96,12 +96,12 @@ flowchart LR
 
 ## Installation
 
-1. Clone or download this repository:
+1. Download the latest **`typing-detector-v*.zip`** from [**Releases**](https://github.com/havaem/typing-detector/releases) and extract it, or clone the repository:
    ```bash
    git clone https://github.com/havaem/typing-detector.git
    ```
 2. Open `chrome://extensions` in Chrome (or `edge://extensions` / `brave://extensions`) and enable **Developer mode** in the top-right corner.
-3. Click **Load unpacked** and select the `typing-detector` folder.
+3. Click **Load unpacked** and select the extracted `typing-detector` folder.
 4. Open [facebook.com](https://www.facebook.com) (logged in) or reload any existing Facebook tab so the `document_start` scripts attach cleanly.
 
 ---
