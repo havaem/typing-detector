@@ -336,7 +336,7 @@ a:focus-visible,
   position: absolute;
   right: 0;
   top: calc(100% + 6px);
-  width: 210px;
+  width: 226px;
   display: flex;
   flex-direction: column;
   padding: 4px;
@@ -396,6 +396,56 @@ a:focus-visible,
   height: 1px;
   margin: 4px 6px;
   background: var(--border);
+}
+
+.toast-pos-picker {
+  padding: 4px 10px 8px;
+  transition: opacity var(--transition);
+}
+
+.toast-pos-picker.is-disabled {
+  opacity: 0.45;
+}
+
+.toast-pos-label {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-bottom: 5px;
+}
+
+.toast-pos-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+
+.toast-pos-btn {
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--card);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--transition), color var(--transition), border-color var(--transition);
+}
+
+.toast-pos-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.toast-pos-btn.is-active {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.toast-pos-btn:disabled {
+  cursor: default;
 }
 
 @keyframes spin {
@@ -603,6 +653,21 @@ a:focus-visible,
   flex-shrink: 0;
 }
 
+.manual-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
 .typing-indicator {
   display: inline-flex;
   align-items: center;
@@ -672,6 +737,7 @@ a:focus-visible,
   flex-shrink: 0;
 }
 
+.feed-manual-btn,
 .feed-ignore-btn,
 .feed-del-btn {
   width: 24px;
@@ -694,11 +760,28 @@ a:focus-visible,
   line-height: 1;
 }
 
+.feed-row:hover .feed-manual-btn,
+.feed-row:focus-within .feed-manual-btn,
 .feed-row:hover .feed-ignore-btn,
 .feed-row:focus-within .feed-ignore-btn,
 .feed-row:hover .feed-del-btn,
 .feed-row:focus-within .feed-del-btn {
   opacity: 1;
+}
+
+.feed-manual-btn:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.feed-manual-btn.is-active {
+  opacity: 1;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.feed-manual-btn.is-active:hover {
+  background: color-mix(in srgb, var(--accent) 18%, var(--card));
 }
 
 .feed-ignore-btn:hover {

@@ -22,7 +22,13 @@ const HTML_FETCH_HEADERS = {
   Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
 };
 
-const DEFAULT_SETTINGS = { autoReplyEnabled: true, consoleLogEnabled: false, ignoredUserIds: [] };
+const DEFAULT_SETTINGS = {
+  autoReplyEnabled: true,
+  consoleLogEnabled: false,
+  inPageToastEnabled: true,
+  inPageToastPosition: 'bottom-left',
+  ignoredUserIds: []
+};
 
 const uidResolutionCache = new Map();
 const nameResolutionCache = new Map();

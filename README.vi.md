@@ -12,6 +12,8 @@ Tác giả: [havaem](https://github.com/havaem). Phiên bản `1.2.3`.
 - Gom hoạt động gần đây theo từng người, kèm số lần gõ và các mốc giờ mới nhất.
 - Trạng thái trực tiếp cho biết extension có hoạt động không: chưa mở Facebook, tab cần tải lại, chưa đăng nhập, hoặc đã kết nối.
 - Tự động phản hồi tùy chọn, phản chiếu tín hiệu đang gõ khi đối phương gõ, dừng khi họ dừng hoặc sau 5 giây không còn tín hiệu, kèm danh sách bỏ qua từng người để vẫn bật phản hồi nhưng không phản hồi riêng người đó.
+- Nút gửi "đang gõ..." chủ động cho từng người để giữ trạng thái đang gõ liên tục tới khi bạn bấm tắt.
+- Thông báo nổi gọn ngay trong tab `facebook.com` khi có người gõ từ cuộc trò chuyện khác, bấm vào mở thẳng đoạn chat.
 - Lưu 200 sự kiện gần nhất trong `chrome.storage.local`, có tìm kiếm và xóa.
 - Giao diện Tiếng Việt và English.
 

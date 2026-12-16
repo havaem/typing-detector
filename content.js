@@ -1,50 +1,431 @@
 /**
  * Typing Detector - content script, isolated world.
- * Bridges the page script injected.js and the service worker background.js.
+ * Bridges the page script injected.js and the service worker background.js,
+ * and renders lightweight in-page typing toasts inside a Shadow DOM host.
  * Author: havaem
  */
 
 (() => {
   const MSG_FROM_INJECTED = 'TYPING_DETECTOR_INJECTED';
   const MSG_FROM_CONTENT = 'TYPING_DETECTOR_CONTENT';
-  const DEFAULT_SETTINGS = { autoReplyEnabled: true, consoleLogEnabled: false, ignoredUserIds: [] };
+  const DEFAULT_SETTINGS = {
+    autoReplyEnabled: true,
+    consoleLogEnabled: false,
+    inPageToastEnabled: true,
+    inPageToastPosition: 'bottom-left',
+    ignoredUserIds: []
+  };
+  const VALID_TOAST_POSITIONS = new Set(['top-left', 'top-right', 'bottom-left', 'bottom-right']);
+
+  const REQUEST_TIMEOUT_MS = 800;
+  const TOAST_INACTIVITY_MS = 5500;
+  const DISMISS_COOLDOWN_MS = 6000;
+  const MAX_TOASTS = 3;
+
+  const TOAST_TEXT = {
+    vi: { typing: 'Đang gõ...', openChat: 'Mở đoạn chat', close: 'Đóng' },
+    en: { typing: 'Typing...', openChat: 'Open chat', close: 'Close' }
+  };
+
+  const TOAST_CSS = `
+    :host {
+      all: initial;
+      position: fixed;
+      left: 18px;
+      bottom: 18px;
+      z-index: 2147483647;
+      pointer-events: none;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+    :host([data-pos="bottom-left"]) {
+      left: 18px;
+      bottom: 18px;
+      right: auto;
+      top: auto;
+    }
+    :host([data-pos="bottom-right"]) {
+      right: 18px;
+      bottom: 18px;
+      left: auto;
+      top: auto;
+    }
+    :host([data-pos="top-left"]) {
+      left: 18px;
+      top: 68px;
+      right: auto;
+      bottom: auto;
+    }
+    :host([data-pos="top-right"]) {
+      right: 18px;
+      top: 68px;
+      left: auto;
+      bottom: auto;
+    }
+    .stack {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      align-items: flex-start;
+    }
+    :host([data-pos="bottom-right"]) .stack,
+    :host([data-pos="top-right"]) .stack {
+      align-items: flex-end;
+    }
+    .toast {
+      pointer-events: auto;
+      min-width: 220px;
+      max-width: 290px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 10px 10px 12px;
+      background: #FFFFFF;
+      color: #16181D;
+      border: 1px solid #E6E8EC;
+      border-left: 3px solid #1A6BFF;
+      border-radius: 12px;
+      box-shadow: 0 8px 24px rgba(16, 24, 40, 0.14);
+      cursor: pointer;
+      box-sizing: border-box;
+      opacity: 0;
+      transform: translateY(8px);
+      transition: opacity 0.16s ease, transform 0.16s ease, border-color 0.15s ease;
+    }
+    :host([data-pos="top-left"]) .toast,
+    :host([data-pos="top-right"]) .toast {
+      transform: translateY(-8px);
+    }
+    .toast.show,
+    :host([data-pos="top-left"]) .toast.show,
+    :host([data-pos="top-right"]) .toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    .toast:hover {
+      border-color: #CBD5E1;
+      border-left-color: #1A6BFF;
+    }
+    .dots {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 6px 8px;
+      border-radius: 999px;
+      background: #EBF2FF;
+      flex-shrink: 0;
+    }
+    .dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: #1A6BFF;
+      animation: td-blink 1.2s infinite ease-in-out;
+    }
+    .dot:nth-child(2) { animation-delay: 0.2s; }
+    .dot:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes td-blink {
+      0%, 80%, 100% { opacity: 0.3; }
+      40% { opacity: 1; }
+    }
+    .body {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .name {
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.25;
+      color: #16181D;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    .name.is-id {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      font-weight: 500;
+    }
+    .meta {
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1.2;
+      color: #1A6BFF;
+    }
+    .close {
+      width: 22px;
+      height: 22px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      border: none;
+      border-radius: 50%;
+      background: transparent;
+      color: #9CA3AF;
+      font-size: 16px;
+      line-height: 1;
+      cursor: pointer;
+      padding: 0;
+    }
+    .close:hover {
+      background: #F4F5F7;
+      color: #16181D;
+    }
+  `;
+
+  let currentSettings = { ...DEFAULT_SETTINGS };
+  let savedNames = {};
+  let currentLang = 'vi';
+
+  let toastHost = null;
+  let toastStack = null;
+  const activeToasts = new Map(); // senderId -> toast state
+  const dismissedUntil = new Map(); // senderId -> timestamp
 
   const postToPage = (message) => window.postMessage({ source: MSG_FROM_CONTENT, ...message }, '*');
   const sendToBackground = (message) => chrome.runtime.sendMessage(message);
 
+  const getToastStrings = () => TOAST_TEXT[currentLang] || TOAST_TEXT.vi;
+
+  function isResolvedName(senderId, name) {
+    return Boolean(name && name !== senderId && !/^\d+$/.test(name));
+  }
+
+  function getDisplayName(senderId) {
+    const saved = savedNames[senderId];
+    return isResolvedName(senderId, saved) ? saved : senderId;
+  }
+
+  function getToastPosition() {
+    const pos = currentSettings.inPageToastPosition;
+    return VALID_TOAST_POSITIONS.has(pos) ? pos : 'bottom-left';
+  }
+
+  function applyToastPosition() {
+    if (toastHost) {
+      toastHost.setAttribute('data-pos', getToastPosition());
+    }
+  }
+
+  function ensureToastContainer() {
+    if (toastStack && toastHost && toastHost.isConnected) {
+      applyToastPosition();
+      return toastStack;
+    }
+    if (!document.documentElement) return null;
+
+    toastHost = document.createElement('div');
+    toastHost.id = 'typing-detector-toast-root';
+    applyToastPosition();
+    const shadow = toastHost.attachShadow({ mode: 'open' });
+
+    const style = document.createElement('style');
+    style.textContent = TOAST_CSS;
+    shadow.appendChild(style);
+
+    toastStack = document.createElement('div');
+    toastStack.className = 'stack';
+    shadow.appendChild(toastStack);
+
+    document.documentElement.appendChild(toastHost);
+    return toastStack;
+  }
+
+  function removeToast(senderId, markDismissed = false) {
+    const entry = activeToasts.get(senderId);
+    if (markDismissed) {
+      dismissedUntil.set(senderId, Date.now() + DISMISS_COOLDOWN_MS);
+    }
+    if (!entry) return;
+
+    clearTimeout(entry.timer);
+    activeToasts.delete(senderId);
+    entry.el.classList.remove('show');
+    setTimeout(() => {
+      if (entry.el.parentNode) entry.el.parentNode.removeChild(entry.el);
+    }, 170);
+  }
+
+  function clearAllToasts() {
+    for (const senderId of [...activeToasts.keys()]) {
+      removeToast(senderId, false);
+    }
+  }
+
+  function refreshActiveToastLabels() {
+    const t = getToastStrings();
+    for (const [senderId, entry] of activeToasts.entries()) {
+      const displayName = getDisplayName(senderId);
+      const hasName = isResolvedName(senderId, displayName);
+      entry.nameEl.textContent = displayName;
+      entry.nameEl.className = `name${hasName ? '' : ' is-id'}`;
+      entry.metaEl.textContent = t.typing;
+      entry.el.title = t.openChat;
+      entry.closeEl.setAttribute('aria-label', t.close);
+    }
+  }
+
+  function showTypingToast(senderId) {
+    if (currentSettings.inPageToastEnabled === false) return;
+    const until = dismissedUntil.get(senderId) || 0;
+    if (Date.now() < until) return;
+
+    const existing = activeToasts.get(senderId);
+    if (existing) {
+      clearTimeout(existing.timer);
+      existing.timer = setTimeout(() => removeToast(senderId, false), TOAST_INACTIVITY_MS);
+      return;
+    }
+
+    const stack = ensureToastContainer();
+    if (!stack) return;
+
+    // Keep at most MAX_TOASTS visible by evicting the oldest entry
+    while (activeToasts.size >= MAX_TOASTS) {
+      const oldestKey = activeToasts.keys().next().value;
+      removeToast(oldestKey, false);
+    }
+
+    const t = getToastStrings();
+    const displayName = getDisplayName(senderId);
+    const hasName = isResolvedName(senderId, displayName);
+    const chatUrl = `https://www.facebook.com/messages/t/${encodeURIComponent(senderId)}`;
+
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.setAttribute('role', 'status');
+    el.title = t.openChat;
+
+    const dots = document.createElement('div');
+    dots.className = 'dots';
+    dots.setAttribute('aria-hidden', 'true');
+    dots.innerHTML = '<span class="dot"></span><span class="dot"></span><span class="dot"></span>';
+
+    const body = document.createElement('div');
+    body.className = 'body';
+
+    const nameEl = document.createElement('div');
+    nameEl.className = `name${hasName ? '' : ' is-id'}`;
+    nameEl.textContent = displayName;
+
+    const metaEl = document.createElement('div');
+    metaEl.className = 'meta';
+    metaEl.textContent = t.typing;
+
+    body.appendChild(nameEl);
+    body.appendChild(metaEl);
+
+    const closeEl = document.createElement('button');
+    closeEl.type = 'button';
+    closeEl.className = 'close';
+    closeEl.setAttribute('aria-label', t.close);
+    closeEl.innerHTML = '&times;';
+    closeEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      removeToast(senderId, true);
+    });
+
+    el.addEventListener('click', () => {
+      removeToast(senderId, true);
+      window.open(chatUrl, '_blank', 'noopener,noreferrer');
+    });
+
+    el.appendChild(dots);
+    el.appendChild(body);
+    el.appendChild(closeEl);
+    stack.appendChild(el);
+
+    const timer = setTimeout(() => removeToast(senderId, false), TOAST_INACTIVITY_MS);
+    activeToasts.set(senderId, { el, nameEl, metaEl, closeEl, timer });
+
+    requestAnimationFrame(() => el.classList.add('show'));
+  }
+
+  function handleTypingState(payload) {
+    if (!payload || !payload.senderId) return;
+    const senderId = String(payload.senderId).trim();
+    if (!senderId) return;
+
+    if (!payload.isTyping) {
+      dismissedUntil.delete(senderId);
+      removeToast(senderId, false);
+      return;
+    }
+
+    if (payload.isCurrentChat && document.visibilityState === 'visible') {
+      return;
+    }
+    showTypingToast(senderId);
+  }
+
   // Push settings down to the page context, now and whenever the popup changes them
-  chrome.storage.local.get(['settings'], (res) => {
-    postToPage({ type: 'SETTINGS_UPDATE', settings: res.settings || DEFAULT_SETTINGS });
+  chrome.storage.local.get(['settings', 'names', 'language'], (res) => {
+    currentSettings = { ...DEFAULT_SETTINGS, ...(res.settings || {}) };
+    if (res.names && typeof res.names === 'object') savedNames = res.names;
+    if (res.language) currentLang = res.language;
+    postToPage({ type: 'SETTINGS_UPDATE', settings: currentSettings });
   });
 
   chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName === 'local' && changes.settings) {
-      postToPage({ type: 'SETTINGS_UPDATE', settings: changes.settings.newValue });
+    if (areaName !== 'local') return;
+    if (changes.settings) {
+      currentSettings = { ...DEFAULT_SETTINGS, ...(changes.settings.newValue || {}) };
+      postToPage({ type: 'SETTINGS_UPDATE', settings: currentSettings });
+      applyToastPosition();
+      if (currentSettings.inPageToastEnabled === false) clearAllToasts();
+    }
+    if (changes.names) {
+      savedNames = changes.names.newValue || {};
+      refreshActiveToastLabels();
+    }
+    if (changes.language && changes.language.newValue) {
+      currentLang = changes.language.newValue;
+      refreshActiveToastLabels();
     }
   });
 
-  // Popup asks whether monitoring is actually alive in this tab
-  const STATUS_TIMEOUT_MS = 800;
-  const pendingStatus = new Map();
-  let statusSeq = 0;
+  // Popup asks whether monitoring is alive or toggles manual typing in this tab
+  const pendingPageRequests = new Map();
+  let requestSeq = 0;
+
+  function requestPage(type, extra, sendResponse, fallbackValue = null) {
+    const id = ++requestSeq;
+    const timer = setTimeout(() => {
+      pendingPageRequests.delete(id);
+      sendResponse(fallbackValue);
+    }, REQUEST_TIMEOUT_MS);
+    pendingPageRequests.set(id, (result) => {
+      clearTimeout(timer);
+      sendResponse(result);
+    });
+    postToPage({ type, id, ...extra });
+  }
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (!message || message.action !== 'GET_STATUS') return false;
+    if (!message || !message.action) return false;
 
-    const id = ++statusSeq;
-    const timer = setTimeout(() => {
-      pendingStatus.delete(id);
-      sendResponse(null); // injected.js did not answer
-    }, STATUS_TIMEOUT_MS);
-    pendingStatus.set(id, (status) => {
-      clearTimeout(timer);
-      sendResponse(status);
-    });
-    postToPage({ type: 'STATUS_REQUEST', id });
-    return true; // async response
+    if (message.action === 'GET_STATUS') {
+      requestPage('STATUS_REQUEST', {}, sendResponse, null);
+      return true;
+    }
+
+    if (message.action === 'SET_MANUAL_TYPING') {
+      requestPage(
+        'MANUAL_TYPING_SET',
+        { targetId: message.targetId, active: !!message.active },
+        sendResponse,
+        { ok: false, active: false, manualTypingIds: [] }
+      );
+      return true;
+    }
+
+    return false;
   });
 
-  // Events from injected.js, already deduplicated there
+  // Events from injected.js
   window.addEventListener('message', (event) => {
     if (event.source !== window) return;
 
@@ -52,11 +433,23 @@
     if (!data || data.source !== MSG_FROM_INJECTED) return;
 
     if (data.type === 'STATUS_RESPONSE') {
-      const respond = pendingStatus.get(data.id);
+      const respond = pendingPageRequests.get(data.id);
       if (respond) {
-        pendingStatus.delete(data.id);
+        pendingPageRequests.delete(data.id);
         respond(data.status);
       }
+    } else if (data.type === 'MANUAL_TYPING_RESULT') {
+      const respond = pendingPageRequests.get(data.id);
+      if (respond) {
+        pendingPageRequests.delete(data.id);
+        respond({
+          ok: !!data.ok,
+          active: !!data.active,
+          manualTypingIds: Array.isArray(data.manualTypingIds) ? data.manualTypingIds : []
+        });
+      }
+    } else if (data.type === 'TYPING_STATE' && data.payload) {
+      handleTypingState(data.payload);
     } else if (data.type === 'TYPING_EVENT' && data.payload && data.payload.senderId) {
       // The worker may be waking up; a dropped message is acceptable
       sendToBackground({ action: 'LOG_TYPING_EVENT', payload: data.payload }).catch(() => {});

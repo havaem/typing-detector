@@ -12,6 +12,8 @@ By [havaem](https://github.com/havaem). Version `1.2.3`.
 - Groups recent activity by person, with a typing count and the latest times.
 - Live status that tells you whether monitoring works: Facebook not open, tab needs a reload, not logged in, or connected.
 - Optional auto-reply that mirrors the typing indicator while the other person types, and stops when they stop or after 5 seconds of silence, with a per-person ignore list so you can skip specific contacts while keeping auto-reply on.
+- Manual hold-typing button per contact to actively send a continuous typing indicator until you turn it off.
+- Minimal floating toast directly inside `facebook.com` when someone types in another chat, with one-click navigation to that conversation.
 - Keeps the latest 200 events in `chrome.storage.local`, with search and delete.
 - English and Vietnamese interface.
 

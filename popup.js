@@ -20,6 +20,14 @@ const I18N = {
     btnMore: 'Tùy chọn khác',
     menuLang: 'Ngôn ngữ: Tiếng Việt',
     menuIgnored: 'Danh sách bỏ qua',
+    menuInPageToastOn: 'Thông báo Facebook: Bật',
+    menuInPageToastOff: 'Thông báo Facebook: Tắt',
+    toastPosLabel: 'Vị trí thông báo',
+    posTopLeft: 'Trên trái',
+    posTopRight: 'Trên phải',
+    posBottomLeft: 'Dưới trái',
+    posBottomRight: 'Dưới phải',
+    toastPosSaved: 'Vị trí thông báo',
     menuConsoleLogOn: 'Log console: Bật',
     menuConsoleLogOff: 'Log console: Tắt',
     menuClear: 'Xóa lịch sử...',
@@ -27,6 +35,9 @@ const I18N = {
     ignoredSummaryOne: 'Đang bỏ qua 1 người',
     ignoredSummaryMany: 'Đang bỏ qua {n} người',
     btnManageIgnored: 'Quản lý',
+    btnManualTypingStart: 'Gửi đang gõ chủ động',
+    btnManualTypingStop: 'Dừng gửi đang gõ',
+    manualTypingBadge: 'Đang gửi gõ',
     btnIgnore: 'Bỏ qua phản hồi gõ',
     btnUnignore: 'Bật lại phản hồi gõ',
     ignoredBadge: 'Bỏ qua',
@@ -57,6 +68,11 @@ const I18N = {
     toastLangChanged: 'Đã chuyển sang Tiếng Việt',
     toastNameFetched: 'Đã lưu tên',
     toastNameFetchFailed: 'Không lấy được tên',
+    toastInPageToastOn: 'Đã bật thông báo trên Facebook',
+    toastInPageToastOff: 'Đã tắt thông báo trên Facebook',
+    toastManualStarted: 'Đang gửi tín hiệu gõ chủ động',
+    toastManualStopped: 'Đã dừng gửi tín hiệu gõ',
+    toastNeedFacebookTab: 'Cần mở tab Facebook đã kết nối',
     toastConsoleLogOn: 'Đã bật log trên console',
     toastConsoleLogOff: 'Đã tắt log trên console',
     toastUserIgnored: 'Đã bỏ qua phản hồi gõ',
@@ -79,6 +95,14 @@ const I18N = {
     btnMore: 'More options',
     menuLang: 'Language: English',
     menuIgnored: 'Ignored list',
+    menuInPageToastOn: 'Facebook toast: On',
+    menuInPageToastOff: 'Facebook toast: Off',
+    toastPosLabel: 'Toast position',
+    posTopLeft: 'Top left',
+    posTopRight: 'Top right',
+    posBottomLeft: 'Bottom left',
+    posBottomRight: 'Bottom right',
+    toastPosSaved: 'Toast position',
     menuConsoleLogOn: 'Console log: On',
     menuConsoleLogOff: 'Console log: Off',
     menuClear: 'Clear history...',
@@ -86,6 +110,9 @@ const I18N = {
     ignoredSummaryOne: 'Ignoring 1 person',
     ignoredSummaryMany: 'Ignoring {n} people',
     btnManageIgnored: 'Manage',
+    btnManualTypingStart: 'Hold typing indicator',
+    btnManualTypingStop: 'Stop holding typing',
+    manualTypingBadge: 'Sending',
     btnIgnore: 'Ignore auto-reply',
     btnUnignore: 'Re-enable auto-reply',
     ignoredBadge: 'Ignored',
@@ -116,6 +143,11 @@ const I18N = {
     toastLangChanged: 'Switched to English',
     toastNameFetched: 'Saved name',
     toastNameFetchFailed: 'Could not fetch name',
+    toastInPageToastOn: 'Facebook toast enabled',
+    toastInPageToastOff: 'Facebook toast disabled',
+    toastManualStarted: 'Holding typing indicator',
+    toastManualStopped: 'Stopped holding typing',
+    toastNeedFacebookTab: 'Open a connected Facebook tab first',
     toastConsoleLogOn: 'Console logging enabled',
     toastConsoleLogOff: 'Console logging disabled',
     toastUserIgnored: 'Auto-reply ignored for this person',
@@ -139,22 +171,37 @@ const BOGUS_NAME_RE = /^(?:create story|tạo tin|messenger user|stories|reels)$
 const SVG = {
   chevron: '<svg class="chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>',
   person: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>',
+  manualTyping: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path><circle cx="9" cy="10" r="0.8" fill="currentColor"></circle><circle cx="12" cy="10" r="0.8" fill="currentColor"></circle><circle cx="15" cy="10" r="0.8" fill="currentColor"></circle></svg>',
   ignore: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line></svg>',
   fetchName: '<svg class="fetch-icon" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>',
   external: (size, width) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>`,
   emptyChat: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path><circle cx="9" cy="10" r="1"></circle><circle cx="12" cy="10" r="1"></circle><circle cx="15" cy="10" r="1"></circle></svg>'
 };
 
+const TOAST_POSITIONS = [
+  ['top-left', 'btn-pos-top-left', 'posTopLeft'],
+  ['top-right', 'btn-pos-top-right', 'posTopRight'],
+  ['bottom-left', 'btn-pos-bottom-left', 'posBottomLeft'],
+  ['bottom-right', 'btn-pos-bottom-right', 'posBottomRight']
+];
+
 let currentLang = 'vi';
 let searchQuery = '';
 let logs = [];
 let savedNames = {};
-let settings = { autoReplyEnabled: true, consoleLogEnabled: false, ignoredUserIds: [] };
+let settings = {
+  autoReplyEnabled: true,
+  consoleLogEnabled: false,
+  inPageToastEnabled: true,
+  inPageToastPosition: 'bottom-left',
+  ignoredUserIds: []
+};
 let isMenuOpen = false;
 let isAddingIgnored = false;
-let connection = { state: 'connecting', tabIds: [] };
+let connection = { state: 'connecting', tabIds: [], connectedTabIds: [], manualTypingIds: [] };
 const expanded = new Set(); // senderIds with open details
 const fetchingNames = new Set(); // senderIds with active name lookups
+let activeManualTyping = new Set(); // senderIds currently holding manual typing
 let toastTimer = null;
 
 const $ = (id) => document.getElementById(id);
@@ -173,6 +220,10 @@ const dom = {
   menuLang: $('menu-lang'),
   menuIgnored: $('menu-ignored'),
   textMenuIgnored: $('text-menu-ignored'),
+  menuInPageToast: $('menu-inpage-toast'),
+  textMenuInPageToast: $('text-menu-inpage-toast'),
+  toastPosPicker: $('toast-pos-picker'),
+  posButtons: TOAST_POSITIONS.map(([pos, id, labelKey]) => ({ pos, el: $(id), labelKey })),
   menuConsoleLog: $('menu-console-log'),
   textMenuConsoleLog: $('text-menu-console-log'),
   menuClear: $('menu-clear'),
@@ -197,6 +248,11 @@ const TEXT_BINDINGS = [
   ['text-master-switch-desc', 'masterSwitchDesc'],
   ['btn-manage-ignored', 'btnManageIgnored'],
   ['text-menu-lang', 'menuLang'],
+  ['text-toast-pos-label', 'toastPosLabel'],
+  ['btn-pos-top-left', 'posTopLeft'],
+  ['btn-pos-top-right', 'posTopRight'],
+  ['btn-pos-bottom-left', 'posBottomLeft'],
+  ['btn-pos-bottom-right', 'posBottomRight'],
   ['text-menu-clear', 'menuClear'],
   ['modal-confirm-title', 'modalTitle'],
   ['modal-confirm-desc', 'modalDesc'],
@@ -409,6 +465,7 @@ function createGroupRow(group) {
   const isLive = Date.now() - group.last < LIVE_MS;
   const isOpen = count > 1 && expanded.has(senderId);
   const ignored = isIgnored(senderId);
+  const isManual = activeManualTyping.has(senderId);
   const profileUrl = `https://www.facebook.com/${encodeURIComponent(senderId)}`;
 
   const wrap = document.createElement('div');
@@ -478,6 +535,12 @@ function createGroupRow(group) {
     indicator.innerHTML = '<span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span>';
     meta.appendChild(indicator);
   }
+  if (isManual) {
+    const manualTag = document.createElement('span');
+    manualTag.className = 'manual-tag';
+    manualTag.textContent = t.manualTypingBadge;
+    meta.appendChild(manualTag);
+  }
   if (ignored) {
     const ignoredTag = document.createElement('span');
     ignoredTag.className = 'ignored-tag';
@@ -490,6 +553,19 @@ function createGroupRow(group) {
 
   const actions = document.createElement('div');
   actions.className = 'feed-actions';
+
+  const manualBtn = document.createElement('button');
+  manualBtn.type = 'button';
+  manualBtn.className = `feed-manual-btn${isManual ? ' is-active' : ''}`;
+  manualBtn.title = isManual ? t.btnManualTypingStop : t.btnManualTypingStart;
+  manualBtn.setAttribute('aria-label', isManual ? t.btnManualTypingStop : t.btnManualTypingStart);
+  manualBtn.setAttribute('aria-pressed', String(isManual));
+  manualBtn.innerHTML = SVG.manualTyping;
+  manualBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleManualTyping(senderId);
+  });
+  actions.appendChild(manualBtn);
 
   const ignoreBtn = document.createElement('button');
   ignoreBtn.type = 'button';
@@ -592,18 +668,35 @@ async function detectConnection() {
   try {
     tabs = await chrome.tabs.query({ url: FACEBOOK_TAB_PATTERNS });
   } catch (e) {}
-  if (tabs.length === 0) return { state: 'noTab', tabIds: [] };
+  if (tabs.length === 0) return { state: 'noTab', tabIds: [], connectedTabIds: [], manualTypingIds: [] };
 
   const tabIds = tabs.map((tab) => tab.id);
   const replies = await Promise.all(
     tabIds.map((id) => chrome.tabs.sendMessage(id, { action: 'GET_STATUS' }).catch(() => null))
   );
-  const statuses = replies.filter(Boolean);
 
-  if (statuses.length === 0) return { state: 'reload', tabIds };
-  if (statuses.some((s) => s.openSockets > 0 || s.sharedWorkers > 0)) return { state: 'connected', tabIds };
-  if (statuses.every((s) => !s.loggedIn)) return { state: 'loggedOut', tabIds };
-  return { state: 'connecting', tabIds };
+  const statuses = [];
+  const connectedTabIds = [];
+  const manualSet = new Set();
+
+  replies.forEach((reply, idx) => {
+    if (!reply) return;
+    statuses.push(reply);
+    if (reply.openSockets > 0 || reply.sharedWorkers > 0) {
+      connectedTabIds.push(tabIds[idx]);
+    }
+    if (Array.isArray(reply.manualTypingIds)) {
+      for (const uid of reply.manualTypingIds) {
+        if (uid) manualSet.add(String(uid));
+      }
+    }
+  });
+
+  const manualTypingIds = [...manualSet];
+  if (statuses.length === 0) return { state: 'reload', tabIds, connectedTabIds, manualTypingIds };
+  if (connectedTabIds.length > 0) return { state: 'connected', tabIds, connectedTabIds, manualTypingIds };
+  if (statuses.every((s) => !s.loggedIn)) return { state: 'loggedOut', tabIds, connectedTabIds, manualTypingIds };
+  return { state: 'connecting', tabIds, connectedTabIds, manualTypingIds };
 }
 
 function renderStatus() {
@@ -616,9 +709,20 @@ function renderStatus() {
   if (view.action) dom.btnStatusAction.textContent = t[view.action];
 }
 
+function syncManualTypingSet(nextIds) {
+  const nextSet = new Set(Array.isArray(nextIds) ? nextIds.map(String) : []);
+  if (nextSet.size === activeManualTyping.size && [...nextSet].every((id) => activeManualTyping.has(id))) {
+    return false;
+  }
+  activeManualTyping = nextSet;
+  return true;
+}
+
 async function refreshStatus() {
   connection = await detectConnection();
+  const manualChanged = syncManualTypingSet(connection.manualTypingIds);
   renderStatus();
+  if (manualChanged) renderFeed();
 }
 
 function onStatusAction() {
@@ -785,7 +889,61 @@ async function fetchSenderName(senderId) {
   }
 }
 
+async function stopManualTypingOnTabs(senderId) {
+  const targetTabs = connection.tabIds.length > 0 ? connection.tabIds : (await detectConnection()).tabIds;
+  if (targetTabs.length === 0) return;
+  await Promise.all(
+    targetTabs.map((tabId) =>
+      chrome.tabs.sendMessage(tabId, { action: 'SET_MANUAL_TYPING', targetId: senderId, active: false }).catch(() => null)
+    )
+  );
+}
+
+async function toggleManualTyping(senderId) {
+  const clean = String(senderId || '').replace(/@msgr$/, '').trim();
+  if (!clean) return;
+
+  if (activeManualTyping.has(clean)) {
+    await stopManualTypingOnTabs(clean);
+    activeManualTyping.delete(clean);
+    renderFeed();
+    showToast(strings().toastManualStopped);
+    return;
+  }
+
+  if (connection.connectedTabIds.length === 0) {
+    connection = await detectConnection();
+    renderStatus();
+  }
+
+  const targetTabId = connection.connectedTabIds[0];
+  if (!targetTabId) {
+    showToast(strings().toastNeedFacebookTab);
+    return;
+  }
+
+  try {
+    const res = await chrome.tabs.sendMessage(targetTabId, {
+      action: 'SET_MANUAL_TYPING',
+      targetId: clean,
+      active: true
+    });
+    if (res && res.ok) {
+      activeManualTyping.add(clean);
+      renderFeed();
+      showToast(strings().toastManualStarted);
+      return;
+    }
+  } catch (e) {}
+
+  showToast(strings().toastNeedFacebookTab);
+}
+
 function deleteSender(senderId) {
+  if (activeManualTyping.has(senderId)) {
+    activeManualTyping.delete(senderId);
+    stopManualTypingOnTabs(senderId);
+  }
   logs = logs.filter((l) => l.senderId !== senderId);
   expanded.delete(senderId);
   chrome.storage.local.set({ logs }, () => {
@@ -819,7 +977,25 @@ function syncSettingsToUi() {
   const t = strings();
   const ignoredCount = getIgnoredIds().length;
 
+  const toastEnabled = settings.inPageToastEnabled !== false;
+  const currentPos = TOAST_POSITIONS.some(([pos]) => pos === settings.inPageToastPosition)
+    ? settings.inPageToastPosition
+    : 'bottom-left';
+
   dom.checkMasterAutoReply.checked = settings.autoReplyEnabled !== false;
+  if (dom.textMenuInPageToast) {
+    dom.textMenuInPageToast.textContent = toastEnabled ? t.menuInPageToastOn : t.menuInPageToastOff;
+  }
+  if (dom.toastPosPicker) {
+    dom.toastPosPicker.classList.toggle('is-disabled', !toastEnabled);
+  }
+  for (const btn of dom.posButtons) {
+    if (!btn.el) continue;
+    const isActive = btn.pos === currentPos;
+    btn.el.classList.toggle('is-active', isActive);
+    btn.el.setAttribute('aria-pressed', String(isActive));
+    btn.el.disabled = !toastEnabled;
+  }
   if (dom.textMenuConsoleLog) {
     dom.textMenuConsoleLog.textContent = settings.consoleLogEnabled ? t.menuConsoleLogOn : t.menuConsoleLogOff;
   }
@@ -879,6 +1055,29 @@ function setupEvents() {
     toggleMoreMenu(false);
     toggleIgnoredModal(true);
   });
+
+  dom.menuInPageToast.addEventListener('click', () => {
+    toggleMoreMenu(false);
+    const nextEnabled = settings.inPageToastEnabled === false;
+    settings = { ...settings, inPageToastEnabled: nextEnabled };
+    chrome.storage.local.set({ settings }, () => {
+      syncSettingsToUi();
+      showToast(nextEnabled ? strings().toastInPageToastOn : strings().toastInPageToastOff);
+    });
+  });
+
+  for (const btn of dom.posButtons) {
+    btn.el.addEventListener('click', () => {
+      if (settings.inPageToastEnabled === false) return;
+      toggleMoreMenu(false);
+      settings = { ...settings, inPageToastPosition: btn.pos };
+      chrome.storage.local.set({ settings }, () => {
+        syncSettingsToUi();
+        const t = strings();
+        showToast(`${t.toastPosSaved}: ${t[btn.labelKey]}`);
+      });
+    });
+  }
 
   dom.menuConsoleLog.addEventListener('click', () => {
     toggleMoreMenu(false);
