@@ -22,7 +22,7 @@ const HTML_FETCH_HEADERS = {
   Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
 };
 
-const DEFAULT_SETTINGS = { autoReplyEnabled: true, consoleLogEnabled: false };
+const DEFAULT_SETTINGS = { autoReplyEnabled: true, consoleLogEnabled: false, ignoredUserIds: [] };
 
 const uidResolutionCache = new Map();
 const nameResolutionCache = new Map();
@@ -284,8 +284,8 @@ function clearBadge() {
   chrome.action.setBadgeText({ text: '' });
 }
 
-function updateStoredSenderIds(fromId, toId) {
-  return updateLogs((logs, knownNames) => {
+async function updateStoredSenderIds(fromId, toId) {
+  await updateLogs((logs, knownNames) => {
     let updated = false;
     const resolvedName = knownNames[toId] || knownNames[fromId] || nameResolutionCache.get(toId) || nameResolutionCache.get(fromId);
     const next = logs.map((item) => {
@@ -298,6 +298,14 @@ function updateStoredSenderIds(fromId, toId) {
     });
     return updated ? next : null;
   });
+
+  try {
+    const { settings } = await chrome.storage.local.get(['settings']);
+    if (settings && Array.isArray(settings.ignoredUserIds) && settings.ignoredUserIds.includes(fromId)) {
+      const nextIgnored = [...new Set(settings.ignoredUserIds.map((id) => (id === fromId ? toId : id)))];
+      await chrome.storage.local.set({ settings: { ...settings, ignoredUserIds: nextIgnored } });
+    }
+  } catch (e) {}
 }
 
 async function handleLogTypingEvent(payload) {

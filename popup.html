@@ -41,6 +41,16 @@
           <span class="slider" aria-hidden="true"></span>
         </label>
       </div>
+      <div class="ignored-summary-row" id="ignored-summary-row">
+        <div class="ignored-summary-left">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line>
+          </svg>
+          <span id="text-ignored-summary">Chưa bỏ qua ai</span>
+        </div>
+        <button type="button" class="status-action" id="btn-manage-ignored">Quản lý</button>
+      </div>
     </section>
 
     <div class="toolbar-row">
@@ -72,29 +82,20 @@
             <span id="text-menu-lang">Ngôn ngữ: Tiếng Việt</span>
           </button>
 
+          <button type="button" class="menu-item" id="menu-ignored" role="menuitem">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"></circle>
+              <line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line>
+            </svg>
+            <span id="text-menu-ignored">Danh sách bỏ qua</span>
+          </button>
+
           <button type="button" class="menu-item" id="menu-console-log" role="menuitem">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="4 17 10 11 4 5"></polyline>
               <line x1="12" y1="19" x2="20" y2="19"></line>
             </svg>
             <span id="text-menu-console-log">Log console: Tắt</span>
-          </button>
-
-          <button type="button" class="menu-item" id="menu-sample" role="menuitem">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <line x1="12" y1="5" x2="12" y2="19"></line>
-              <line x1="5" y1="12" x2="19" y2="12"></line>
-            </svg>
-            <span id="text-menu-sample">Tạo dữ liệu mẫu</span>
-          </button>
-
-          <button type="button" class="menu-item" id="menu-reload" role="menuitem">
-            <svg class="spin-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="23 4 23 10 17 10"></polyline>
-              <polyline points="1 20 1 14 7 14"></polyline>
-              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
-            </svg>
-            <span id="text-menu-reload">Làm mới dữ liệu</span>
           </button>
 
           <div class="menu-divider" role="separator"></div>
@@ -140,6 +141,20 @@
           <button type="button" class="modal-btn btn-secondary" id="btn-modal-cancel">Hủy</button>
           <button type="button" class="modal-btn btn-danger" id="btn-modal-confirm">Xóa tất cả</button>
         </div>
+      </div>
+    </div>
+    <div class="modal-overlay" id="modal-ignored" role="dialog" aria-modal="true" aria-labelledby="modal-ignored-title" aria-describedby="modal-ignored-desc" style="display: none;">
+      <div class="modal-card modal-card-wide">
+        <div class="modal-header">
+          <h2 class="modal-title" id="modal-ignored-title">Danh sách bỏ qua</h2>
+          <button type="button" class="modal-close-btn" id="btn-ignored-close" aria-label="Đóng">&times;</button>
+        </div>
+        <p class="modal-desc" id="modal-ignored-desc">Vẫn theo dõi đang gõ nhưng không tự động phản hồi những người này.</p>
+        <form class="ignored-add-form" id="form-add-ignored">
+          <input type="text" id="input-ignore-id" placeholder="Nhập ID hoặc link Facebook..." autocomplete="off" spellcheck="false">
+          <button type="submit" class="modal-btn btn-accent" id="btn-add-ignored">Thêm</button>
+        </form>
+        <div class="ignored-list" id="ignored-list"></div>
       </div>
     </div>
   </div>

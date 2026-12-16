@@ -19,11 +19,25 @@ const I18N = {
     searchPlaceholder: 'Tìm kiếm tên hoặc ID...',
     btnMore: 'Tùy chọn khác',
     menuLang: 'Ngôn ngữ: Tiếng Việt',
+    menuIgnored: 'Danh sách bỏ qua',
     menuConsoleLogOn: 'Log console: Bật',
     menuConsoleLogOff: 'Log console: Tắt',
-    menuSample: 'Tạo dữ liệu mẫu',
-    menuReload: 'Làm mới dữ liệu',
     menuClear: 'Xóa lịch sử...',
+    ignoredSummaryNone: 'Chưa bỏ qua ai',
+    ignoredSummaryOne: 'Đang bỏ qua 1 người',
+    ignoredSummaryMany: 'Đang bỏ qua {n} người',
+    btnManageIgnored: 'Quản lý',
+    btnIgnore: 'Bỏ qua phản hồi gõ',
+    btnUnignore: 'Bật lại phản hồi gõ',
+    ignoredBadge: 'Bỏ qua',
+    ignoredModalTitle: 'Danh sách bỏ qua',
+    ignoredModalDesc: 'Vẫn theo dõi đang gõ nhưng không tự động phản hồi những người này.',
+    ignoredInputPlaceholder: 'Nhập ID hoặc link Facebook...',
+    btnAddIgnored: 'Thêm',
+    addingIgnored: 'Đang tìm...',
+    ignoredEmpty: 'Chưa bỏ qua ai.',
+    btnRemoveIgnored: 'Bỏ khỏi danh sách',
+    btnClose: 'Đóng',
     typingStatus: 'Đang gõ...',
     typedTimes: 'lần gõ',
     justNow: 'Vừa xong',
@@ -40,13 +54,15 @@ const I18N = {
     toastSettingsSaved: 'Đã lưu cài đặt',
     toastHistoryCleared: 'Đã xóa toàn bộ lịch sử',
     toastLogDeleted: 'Đã xóa người này',
-    toastSampleAdded: 'Đã thêm dữ liệu mẫu',
-    toastRefreshed: 'Đã làm mới dữ liệu',
     toastLangChanged: 'Đã chuyển sang Tiếng Việt',
     toastNameFetched: 'Đã lưu tên',
     toastNameFetchFailed: 'Không lấy được tên',
     toastConsoleLogOn: 'Đã bật log trên console',
-    toastConsoleLogOff: 'Đã tắt log trên console'
+    toastConsoleLogOff: 'Đã tắt log trên console',
+    toastUserIgnored: 'Đã bỏ qua phản hồi gõ',
+    toastUserUnignored: 'Đã bật lại phản hồi gõ',
+    toastAlreadyIgnored: 'Người này đã có trong danh sách bỏ qua',
+    toastInvalidIgnoreInput: 'Không tìm thấy ID Facebook hợp lệ'
   },
   en: {
     appTitle: 'Typing Detector',
@@ -62,11 +78,25 @@ const I18N = {
     searchPlaceholder: 'Search name or ID...',
     btnMore: 'More options',
     menuLang: 'Language: English',
+    menuIgnored: 'Ignored list',
     menuConsoleLogOn: 'Console log: On',
     menuConsoleLogOff: 'Console log: Off',
-    menuSample: 'Add sample data',
-    menuReload: 'Refresh logs',
     menuClear: 'Clear history...',
+    ignoredSummaryNone: 'No ignored contacts',
+    ignoredSummaryOne: 'Ignoring 1 person',
+    ignoredSummaryMany: 'Ignoring {n} people',
+    btnManageIgnored: 'Manage',
+    btnIgnore: 'Ignore auto-reply',
+    btnUnignore: 'Re-enable auto-reply',
+    ignoredBadge: 'Ignored',
+    ignoredModalTitle: 'Ignored list',
+    ignoredModalDesc: 'Still detects typing, but will not auto-reply to these people.',
+    ignoredInputPlaceholder: 'Enter Facebook ID or link...',
+    btnAddIgnored: 'Add',
+    addingIgnored: 'Finding...',
+    ignoredEmpty: 'No ignored contacts yet.',
+    btnRemoveIgnored: 'Remove from ignored list',
+    btnClose: 'Close',
     typingStatus: 'Typing...',
     typedTimes: 'times',
     justNow: 'Just now',
@@ -83,13 +113,15 @@ const I18N = {
     toastSettingsSaved: 'Settings saved',
     toastHistoryCleared: 'All history cleared',
     toastLogDeleted: 'Contact removed',
-    toastSampleAdded: 'Sample data added',
-    toastRefreshed: 'Logs refreshed',
     toastLangChanged: 'Switched to English',
     toastNameFetched: 'Saved name',
     toastNameFetchFailed: 'Could not fetch name',
     toastConsoleLogOn: 'Console logging enabled',
-    toastConsoleLogOff: 'Console logging disabled'
+    toastConsoleLogOff: 'Console logging disabled',
+    toastUserIgnored: 'Auto-reply ignored for this person',
+    toastUserUnignored: 'Auto-reply re-enabled',
+    toastAlreadyIgnored: 'Already in ignored list',
+    toastInvalidIgnoreInput: 'Could not find a valid Facebook ID'
   }
 };
 
@@ -100,7 +132,6 @@ const TOAST_MS = 2200;
 const LIVE_MS = 8000;          // typed this recently => shown as typing now
 const REFRESH_MS = 5000;       // keeps relative times and live state fresh
 const MAX_DETAIL_ROWS = 10;
-const MAX_LOGS = 200;
 const FACEBOOK_TAB_PATTERNS = ['https://facebook.com/*', 'https://*.facebook.com/*'];
 const FACEBOOK_URL = 'https://www.facebook.com';
 const BOGUS_NAME_RE = /^(?:create story|tạo tin|messenger user|stories|reels)$/i;
@@ -108,6 +139,7 @@ const BOGUS_NAME_RE = /^(?:create story|tạo tin|messenger user|stories|reels)$
 const SVG = {
   chevron: '<svg class="chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>',
   person: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>',
+  ignore: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line></svg>',
   fetchName: '<svg class="fetch-icon" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>',
   external: (size, width) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>`,
   emptyChat: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path><circle cx="9" cy="10" r="1"></circle><circle cx="12" cy="10" r="1"></circle><circle cx="15" cy="10" r="1"></circle></svg>'
@@ -117,8 +149,9 @@ let currentLang = 'vi';
 let searchQuery = '';
 let logs = [];
 let savedNames = {};
-let settings = { autoReplyEnabled: true, consoleLogEnabled: false };
+let settings = { autoReplyEnabled: true, consoleLogEnabled: false, ignoredUserIds: [] };
 let isMenuOpen = false;
+let isAddingIgnored = false;
 let connection = { state: 'connecting', tabIds: [] };
 const expanded = new Set(); // senderIds with open details
 const fetchingNames = new Set(); // senderIds with active name lookups
@@ -128,6 +161,8 @@ const $ = (id) => document.getElementById(id);
 
 const dom = {
   checkMasterAutoReply: $('check-master-auto-reply'),
+  textIgnoredSummary: $('text-ignored-summary'),
+  btnManageIgnored: $('btn-manage-ignored'),
   inputSearch: $('input-search'),
   btnClearSearch: $('btn-clear-search'),
   statusDot: $('status-dot'),
@@ -136,17 +171,23 @@ const dom = {
   btnMore: $('btn-more'),
   moreMenu: $('more-menu'),
   menuLang: $('menu-lang'),
+  menuIgnored: $('menu-ignored'),
+  textMenuIgnored: $('text-menu-ignored'),
   menuConsoleLog: $('menu-console-log'),
   textMenuConsoleLog: $('text-menu-console-log'),
-  menuSample: $('menu-sample'),
-  menuReload: $('menu-reload'),
   menuClear: $('menu-clear'),
   feedContainer: $('feed-container'),
   toast: $('toast'),
   toastText: $('toast-text'),
   modalConfirm: $('modal-confirm'),
   btnModalCancel: $('btn-modal-cancel'),
-  btnModalConfirm: $('btn-modal-confirm')
+  btnModalConfirm: $('btn-modal-confirm'),
+  modalIgnored: $('modal-ignored'),
+  btnIgnoredClose: $('btn-ignored-close'),
+  formAddIgnored: $('form-add-ignored'),
+  inputIgnoreId: $('input-ignore-id'),
+  btnAddIgnored: $('btn-add-ignored'),
+  ignoredList: $('ignored-list')
 };
 
 // element id to I18N key, applied as textContent
@@ -154,14 +195,15 @@ const TEXT_BINDINGS = [
   ['text-title', 'appTitle'],
   ['text-master-switch', 'masterSwitch'],
   ['text-master-switch-desc', 'masterSwitchDesc'],
+  ['btn-manage-ignored', 'btnManageIgnored'],
   ['text-menu-lang', 'menuLang'],
-  ['text-menu-sample', 'menuSample'],
-  ['text-menu-reload', 'menuReload'],
   ['text-menu-clear', 'menuClear'],
   ['modal-confirm-title', 'modalTitle'],
   ['modal-confirm-desc', 'modalDesc'],
   ['btn-modal-cancel', 'btnCancel'],
-  ['btn-modal-confirm', 'btnConfirm']
+  ['btn-modal-confirm', 'btnConfirm'],
+  ['modal-ignored-title', 'ignoredModalTitle'],
+  ['modal-ignored-desc', 'ignoredModalDesc']
 ];
 
 const strings = () => I18N[currentLang] || I18N.vi;
@@ -269,6 +311,50 @@ function formatClock(timestamp) {
 // ---------------------------------------------------------------------------
 // Rendering
 // ---------------------------------------------------------------------------
+function getIgnoredIds() {
+  const list = Array.isArray(settings.ignoredUserIds) ? settings.ignoredUserIds : [];
+  return [...new Set(list.map((id) => String(id || '').replace(/@msgr$/, '').trim()).filter(Boolean))];
+}
+
+function isIgnored(senderId) {
+  const clean = String(senderId || '').replace(/@msgr$/, '').trim();
+  return Boolean(clean && getIgnoredIds().includes(clean));
+}
+
+function parseIgnoredInput(rawInput) {
+  const text = String(rawInput || '').trim();
+  if (!text) return null;
+
+  if (/^\d{6,20}$/.test(text)) {
+    return { id: text };
+  }
+
+  const idMatch =
+    text.match(/(?:[?&]id=|\/messages\/t\/|\/t\/|\/user\/)(\d{6,20})/) ||
+    text.match(/facebook\.com\/(\d{6,20})(?:[/?#]|$)/i);
+  if (idMatch && idMatch[1]) {
+    return { id: idMatch[1] };
+  }
+
+  const userMatch = text.match(/facebook\.com\/([a-zA-Z0-9._-]+)(?:[/?#]|$)/i);
+  if (userMatch && userMatch[1]) {
+    const slug = userMatch[1];
+    if (!/^(?:profile\.php|messages|groups|pages|watch|marketplace|gaming|stories|reels|home\.php)$/i.test(slug)) {
+      return { username: slug };
+    }
+  }
+
+  return null;
+}
+
+function getKnownNameForId(senderId) {
+  const saved = savedNames[senderId];
+  if (isResolvedName(senderId, saved)) return saved;
+  const fromLog = logs.find((item) => item.senderId === senderId && isResolvedName(senderId, item.name));
+  if (fromLog) return fromLog.name;
+  return senderId;
+}
+
 function applyLanguage(lang) {
   currentLang = lang;
   const t = strings();
@@ -277,10 +363,14 @@ function applyLanguage(lang) {
   for (const [id, key] of TEXT_BINDINGS) $(id).textContent = t[key];
   dom.inputSearch.placeholder = t.searchPlaceholder;
   dom.btnMore.setAttribute('aria-label', t.btnMore);
+  dom.inputIgnoreId.placeholder = t.ignoredInputPlaceholder;
+  dom.btnIgnoredClose.setAttribute('aria-label', t.btnClose);
+  dom.btnAddIgnored.textContent = isAddingIgnored ? t.addingIgnored : t.btnAddIgnored;
 
   syncSettingsToUi();
   renderStatus();
   renderFeed();
+  if (dom.modalIgnored.style.display !== 'none') renderIgnoredList();
 }
 
 function createAvatar(senderId, displayName) {
@@ -318,6 +408,7 @@ function createGroupRow(group) {
   const count = entries.length;
   const isLive = Date.now() - group.last < LIVE_MS;
   const isOpen = count > 1 && expanded.has(senderId);
+  const ignored = isIgnored(senderId);
   const profileUrl = `https://www.facebook.com/${encodeURIComponent(senderId)}`;
 
   const wrap = document.createElement('div');
@@ -365,30 +456,53 @@ function createGroupRow(group) {
     nameRow.appendChild(fetchBtn);
   }
 
-  content.appendChild(nameRow);
-
-  const meta = document.createElement('div');
-  meta.className = 'feed-meta-row';
-  meta.textContent = isLive ? t.typingStatus : getRelativeTime(group.last);
-  if (isLive) meta.classList.add('is-live');
-  content.appendChild(meta);
-  row.appendChild(content);
-
-  if (isLive) {
-    const indicator = document.createElement('div');
-    indicator.className = 'typing-indicator';
-    indicator.setAttribute('aria-label', t.typingStatus);
-    indicator.innerHTML = '<span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span>';
-    row.appendChild(indicator);
-  }
-
   if (count > 1) {
     const badge = document.createElement('span');
     badge.className = 'count-badge';
     badge.textContent = count;
     badge.title = `${count} ${t.typedTimes}`;
-    row.appendChild(badge);
+    nameRow.appendChild(badge);
   }
+
+  content.appendChild(nameRow);
+
+  const meta = document.createElement('div');
+  meta.className = 'feed-meta-row';
+  const metaTime = document.createElement('span');
+  metaTime.textContent = isLive ? t.typingStatus : getRelativeTime(group.last);
+  meta.appendChild(metaTime);
+  if (isLive) {
+    const indicator = document.createElement('span');
+    indicator.className = 'typing-indicator';
+    indicator.setAttribute('aria-hidden', 'true');
+    indicator.innerHTML = '<span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span>';
+    meta.appendChild(indicator);
+  }
+  if (ignored) {
+    const ignoredTag = document.createElement('span');
+    ignoredTag.className = 'ignored-tag';
+    ignoredTag.textContent = t.ignoredBadge;
+    meta.appendChild(ignoredTag);
+  }
+  if (isLive) meta.classList.add('is-live');
+  content.appendChild(meta);
+  row.appendChild(content);
+
+  const actions = document.createElement('div');
+  actions.className = 'feed-actions';
+
+  const ignoreBtn = document.createElement('button');
+  ignoreBtn.type = 'button';
+  ignoreBtn.className = `feed-ignore-btn${ignored ? ' is-ignored' : ''}`;
+  ignoreBtn.title = ignored ? t.btnUnignore : t.btnIgnore;
+  ignoreBtn.setAttribute('aria-label', ignored ? t.btnUnignore : t.btnIgnore);
+  ignoreBtn.setAttribute('aria-pressed', String(ignored));
+  ignoreBtn.innerHTML = SVG.ignore;
+  ignoreBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleIgnoreSender(senderId);
+  });
+  actions.appendChild(ignoreBtn);
 
   const delBtn = document.createElement('button');
   delBtn.type = 'button';
@@ -399,14 +513,20 @@ function createGroupRow(group) {
     e.stopPropagation();
     deleteSender(senderId);
   });
-  row.appendChild(delBtn);
+  actions.appendChild(delBtn);
+
+  const chevronSlot = document.createElement('span');
+  chevronSlot.className = 'feed-chevron-slot';
+  chevronSlot.setAttribute('aria-hidden', 'true');
+  if (count > 1) chevronSlot.innerHTML = SVG.chevron;
+  actions.appendChild(chevronSlot);
+  row.appendChild(actions);
 
   if (count > 1) {
     row.classList.add('is-expandable');
     row.setAttribute('role', 'button');
     row.tabIndex = 0;
     row.setAttribute('aria-expanded', String(isOpen));
-    row.insertAdjacentHTML('beforeend', SVG.chevron);
     const toggle = () => {
       if (expanded.has(senderId)) expanded.delete(senderId);
       else expanded.add(senderId);
@@ -422,6 +542,7 @@ function createGroupRow(group) {
   }
   wrap.classList.toggle('is-open', isOpen);
   wrap.classList.toggle('is-live', isLive);
+  wrap.classList.toggle('is-ignored', ignored);
   wrap.appendChild(row);
 
   if (isOpen) {
@@ -509,34 +630,136 @@ function onStatusAction() {
   setTimeout(refreshStatus, 1500);
 }
 
+function renderIgnoredList() {
+  const t = strings();
+  const ids = getIgnoredIds();
+  const fragment = document.createDocumentFragment();
+
+  if (ids.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'ignored-empty';
+    empty.textContent = t.ignoredEmpty;
+    fragment.appendChild(empty);
+  } else {
+    for (const id of ids) {
+      const displayName = getKnownNameForId(id);
+      const hasName = isResolvedName(id, displayName);
+      const profileUrl = `https://www.facebook.com/${encodeURIComponent(id)}`;
+
+      const item = document.createElement('div');
+      item.className = 'ignored-item';
+
+      const info = document.createElement('div');
+      info.className = 'ignored-item-info';
+
+      const link = document.createElement('a');
+      link.href = profileUrl;
+      link.className = `ignored-item-link${hasName ? '' : ' is-id'}`;
+      link.title = `fb.com/${id}`;
+      link.textContent = displayName;
+      link.addEventListener('click', (e) => {
+        e.preventDefault();
+        openExternalUrl(profileUrl);
+      });
+      info.appendChild(link);
+
+      if (hasName) {
+        const sub = document.createElement('span');
+        sub.className = 'ignored-item-sub';
+        sub.textContent = id;
+        info.appendChild(sub);
+      }
+
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'ignored-remove-btn';
+      removeBtn.title = t.btnRemoveIgnored;
+      removeBtn.setAttribute('aria-label', t.btnRemoveIgnored);
+      removeBtn.innerHTML = '&times;';
+      removeBtn.addEventListener('click', () => removeIgnoredId(id));
+
+      item.appendChild(info);
+      item.appendChild(removeBtn);
+      fragment.appendChild(item);
+    }
+  }
+
+  dom.ignoredList.replaceChildren(fragment);
+}
+
 // ---------------------------------------------------------------------------
 // Actions
 // ---------------------------------------------------------------------------
-/** Preview data: one person typing right now, a few with history, one from yesterday. */
-function createSampleLogs() {
-  const now = Date.now();
-  const MIN = 60000;
-  const uid = () => '1000' + Math.floor(10000000000 + Math.random() * 90000000000);
-  // [minutes ago, ...] per person
-  const plan = [
-    [0.03, 2, 3, 9, 14, 26],
-    [5, 11, 40],
-    [18],
-    [60 * 20, 60 * 20 + 3]
-  ];
-  return plan.flatMap((offsets) => {
-    const senderId = uid();
-    return offsets.map((mins, i) => ({
-      id: `sample_${now}_${senderId}_${i}`,
-      senderId,
-      threadId: senderId,
-      name: senderId,
-      receiver: 'You',
-      isGroup: false,
-      status: 'typing',
-      timestamp: now - mins * MIN
-    }));
+function saveIgnoredIds(nextIds, toastMessage) {
+  const cleaned = [...new Set(nextIds.map((id) => String(id || '').replace(/@msgr$/, '').trim()).filter(Boolean))];
+  settings = { ...settings, ignoredUserIds: cleaned };
+  chrome.storage.local.set({ settings }, () => {
+    syncSettingsToUi();
+    renderFeed();
+    if (dom.modalIgnored.style.display !== 'none') renderIgnoredList();
+    if (toastMessage) showToast(toastMessage);
   });
+}
+
+function toggleIgnoreSender(senderId) {
+  const clean = String(senderId || '').replace(/@msgr$/, '').trim();
+  if (!clean) return;
+  const current = getIgnoredIds();
+  if (current.includes(clean)) {
+    saveIgnoredIds(current.filter((id) => id !== clean), strings().toastUserUnignored);
+  } else {
+    saveIgnoredIds([clean, ...current], strings().toastUserIgnored);
+  }
+}
+
+function removeIgnoredId(senderId) {
+  const clean = String(senderId || '').replace(/@msgr$/, '').trim();
+  const current = getIgnoredIds();
+  if (!current.includes(clean)) return;
+  saveIgnoredIds(current.filter((id) => id !== clean), strings().toastUserUnignored);
+}
+
+async function handleAddIgnoredSubmit(e) {
+  e.preventDefault();
+  if (isAddingIgnored) return;
+
+  const parsed = parseIgnoredInput(dom.inputIgnoreId.value);
+  if (!parsed) {
+    showToast(strings().toastInvalidIgnoreInput);
+    return;
+  }
+
+  let targetId = parsed.id || null;
+  if (!targetId && parsed.username) {
+    isAddingIgnored = true;
+    dom.btnAddIgnored.disabled = true;
+    dom.btnAddIgnored.textContent = strings().addingIgnored;
+    try {
+      const res = await chrome.runtime.sendMessage({ action: 'FETCH_NAME', id: parsed.username });
+      if (res && res.id && /^\d{6,20}$/.test(String(res.id))) {
+        targetId = String(res.id);
+        if (res.name) savedNames[targetId] = res.name;
+      }
+    } catch (err) {} finally {
+      isAddingIgnored = false;
+      dom.btnAddIgnored.disabled = false;
+      dom.btnAddIgnored.textContent = strings().btnAddIgnored;
+    }
+  }
+
+  if (!targetId) {
+    showToast(strings().toastInvalidIgnoreInput);
+    return;
+  }
+
+  const current = getIgnoredIds();
+  if (current.includes(targetId)) {
+    showToast(strings().toastAlreadyIgnored);
+    return;
+  }
+
+  dom.inputIgnoreId.value = '';
+  saveIgnoredIds([targetId, ...current], strings().toastUserIgnored);
 }
 
 async function fetchSenderName(senderId) {
@@ -584,11 +807,31 @@ function toggleConfirmModal(show) {
   if (show) dom.btnModalCancel.focus();
 }
 
+function toggleIgnoredModal(show) {
+  dom.modalIgnored.style.display = show ? 'flex' : 'none';
+  if (show) {
+    renderIgnoredList();
+    dom.inputIgnoreId.focus();
+  }
+}
+
 function syncSettingsToUi() {
+  const t = strings();
+  const ignoredCount = getIgnoredIds().length;
+
   dom.checkMasterAutoReply.checked = settings.autoReplyEnabled !== false;
   if (dom.textMenuConsoleLog) {
-    const t = strings();
     dom.textMenuConsoleLog.textContent = settings.consoleLogEnabled ? t.menuConsoleLogOn : t.menuConsoleLogOff;
+  }
+  if (dom.textMenuIgnored) {
+    dom.textMenuIgnored.textContent = ignoredCount > 0 ? `${t.menuIgnored} (${ignoredCount})` : t.menuIgnored;
+  }
+  if (dom.textIgnoredSummary) {
+    dom.textIgnoredSummary.textContent = ignoredCount === 0
+      ? t.ignoredSummaryNone
+      : ignoredCount === 1
+        ? t.ignoredSummaryOne
+        : t.ignoredSummaryMany.replace('{n}', String(ignoredCount));
   }
 }
 
@@ -603,9 +846,11 @@ function setSearch(value) {
 // ---------------------------------------------------------------------------
 function setupEvents() {
   dom.checkMasterAutoReply.addEventListener('change', () => {
-    settings.autoReplyEnabled = dom.checkMasterAutoReply.checked;
+    settings = { ...settings, autoReplyEnabled: dom.checkMasterAutoReply.checked };
     chrome.storage.local.set({ settings }, () => showToast(strings().toastSettingsSaved));
   });
+
+  dom.btnManageIgnored.addEventListener('click', () => toggleIgnoredModal(true));
 
   dom.btnStatusAction.addEventListener('click', onStatusAction);
 
@@ -630,37 +875,17 @@ function setupEvents() {
     });
   });
 
+  dom.menuIgnored.addEventListener('click', () => {
+    toggleMoreMenu(false);
+    toggleIgnoredModal(true);
+  });
+
   dom.menuConsoleLog.addEventListener('click', () => {
     toggleMoreMenu(false);
-    settings.consoleLogEnabled = !settings.consoleLogEnabled;
+    settings = { ...settings, consoleLogEnabled: !settings.consoleLogEnabled };
     chrome.storage.local.set({ settings }, () => {
       syncSettingsToUi();
       showToast(settings.consoleLogEnabled ? strings().toastConsoleLogOn : strings().toastConsoleLogOff);
-    });
-  });
-
-  dom.menuSample.addEventListener('click', () => {
-    toggleMoreMenu(false);
-    logs = [...createSampleLogs(), ...logs].sort((a, b) => b.timestamp - a.timestamp).slice(0, MAX_LOGS);
-    chrome.storage.local.set({ logs }, () => {
-      renderFeed();
-      showToast(strings().toastSampleAdded);
-    });
-  });
-
-  dom.menuReload.addEventListener('click', () => {
-    toggleMoreMenu(false);
-    const icon = dom.menuReload.querySelector('.spin-icon');
-    icon?.classList.add('spinning');
-
-    chrome.storage.local.get(['logs', 'names'], (data) => {
-      if (data.names && typeof data.names === 'object') savedNames = data.names;
-      logs = normalizeLogs(data.logs);
-      renderFeed();
-      setTimeout(() => {
-        icon?.classList.remove('spinning');
-        showToast(strings().toastRefreshed);
-      }, 400);
     });
   });
 
@@ -680,6 +905,15 @@ function setupEvents() {
     });
   });
 
+  dom.btnIgnoredClose.addEventListener('click', () => toggleIgnoredModal(false));
+  dom.formAddIgnored.addEventListener('submit', handleAddIgnoredSubmit);
+  dom.modalConfirm.addEventListener('click', (e) => {
+    if (e.target === dom.modalConfirm) toggleConfirmModal(false);
+  });
+  dom.modalIgnored.addEventListener('click', (e) => {
+    if (e.target === dom.modalIgnored) toggleIgnoredModal(false);
+  });
+
   // Dismiss menu on outside click, close overlays with Escape
   document.addEventListener('click', (e) => {
     if (isMenuOpen && !dom.moreMenu.contains(e.target) && !dom.btnMore.contains(e.target)) {
@@ -688,7 +922,8 @@ function setupEvents() {
   });
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    if (dom.modalConfirm.style.display !== 'none') toggleConfirmModal(false);
+    if (dom.modalIgnored.style.display !== 'none') toggleIgnoredModal(false);
+    else if (dom.modalConfirm.style.display !== 'none') toggleConfirmModal(false);
     else if (isMenuOpen) toggleMoreMenu(false);
   });
 
@@ -699,6 +934,7 @@ function setupEvents() {
       savedNames = changes.names.newValue || {};
       logs = normalizeLogs(logs);
       renderFeed();
+      if (dom.modalIgnored.style.display !== 'none') renderIgnoredList();
     }
     if (changes.logs) {
       logs = normalizeLogs(changes.logs.newValue);
@@ -707,6 +943,8 @@ function setupEvents() {
     if (changes.settings) {
       settings = { ...settings, ...changes.settings.newValue };
       syncSettingsToUi();
+      renderFeed();
+      if (dom.modalIgnored.style.display !== 'none') renderIgnoredList();
     }
   });
 }

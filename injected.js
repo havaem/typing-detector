@@ -35,6 +35,7 @@ window.__typingDetectorVersion = '1.2.5 (E2EE & Socket Interceptor)';
   let settings = {
     autoReplyEnabled: true,
     consoleLogEnabled: false,
+    ignoredUserIds: [],
     typingWhenSomeoneIsTyping: true,
     typingWhenGroupParticipantIsTyping: false
   };
@@ -76,17 +77,25 @@ window.__typingDetectorVersion = '1.2.5 (E2EE & Socket Interceptor)';
       postToContent({ type: 'STATUS_RESPONSE', id: data.id, status: getConnectionStatus() });
     } else if (data.type === 'SETTINGS_UPDATE' && data.settings) {
       settings = { ...settings, ...data.settings };
+      if (!Array.isArray(settings.ignoredUserIds)) {
+        settings.ignoredUserIds = [];
+      }
       if (typeof settings.consoleLogEnabled === 'boolean') {
         debugEnabled = settings.consoleLogEnabled;
       }
+      stopDisallowedMirrors();
       debug('settings updated', settings);
     } else if (data.type === 'RESOLVED_UID' && data.id && data.canonicalId) {
+      const rawId = String(data.id).trim();
       const canonical = String(data.canonicalId).trim();
       if (CANONICAL_UID_RE.test(canonical)) {
-        idResolutionMap.set(String(data.id).trim(), canonical);
+        idResolutionMap.set(rawId, canonical);
         rememberContactUid(canonical);
-        debug(`cached canonical UID ${data.id} -> ${canonical}`);
-        if (activeTypingMirrors.size > 0) {
+        debug(`cached canonical UID ${rawId} -> ${canonical}`);
+        if (isUserIgnored(canonical, rawId)) {
+          stopTypingMirror(rawId, false);
+          stopTypingMirror(canonical, false);
+        } else if (activeTypingMirrors.size > 0 && shouldAutoReply(false, canonical, rawId)) {
           try {
             sendWorkerChatState(canonical, true);
             sendRawTypingPacket(canonical, false);
@@ -385,8 +394,40 @@ window.__typingDetectorVersion = '1.2.5 (E2EE & Socket Interceptor)';
     postToContent({ type: 'TYPING_EVENT', payload });
   }
 
-  function shouldAutoReply(isGroup) {
+  function getIgnoredUserSet() {
+    const list = Array.isArray(settings.ignoredUserIds) ? settings.ignoredUserIds : [];
+    const set = new Set();
+    for (const id of list) {
+      const clean = String(id || '').replace(/@msgr$/, '').trim();
+      if (clean) set.add(clean);
+    }
+    return set;
+  }
+
+  function isUserIgnored(...ids) {
+    const ignored = getIgnoredUserSet();
+    if (ignored.size === 0) return false;
+
+    for (const candidate of ids) {
+      const clean = String(candidate || '').replace(/@msgr$/, '').trim();
+      if (!clean) continue;
+      if (ignored.has(clean)) return true;
+
+      const mapped = idResolutionMap.get(clean);
+      if (mapped && ignored.has(mapped)) return true;
+
+      for (const [capturedId, canonicalId] of idResolutionMap.entries()) {
+        if ((canonicalId === clean && ignored.has(capturedId)) || (capturedId === clean && ignored.has(canonicalId))) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function shouldAutoReply(isGroup, ...ids) {
     if (settings.autoReplyEnabled === false) return false;
+    if (isUserIgnored(...ids)) return false;
     if (isGroup) return !!settings.typingWhenGroupParticipantIsTyping;
     return settings.typingWhenSomeoneIsTyping !== false;
   }
@@ -395,17 +436,30 @@ window.__typingDetectorVersion = '1.2.5 (E2EE & Socket Interceptor)';
     return `${threadId}_${isGroup ? 'grp' : 'one'}`;
   }
 
+  function stopDisallowedMirrors() {
+    for (const mirror of [...activeTypingMirrors.values()]) {
+      if (!shouldAutoReply(mirror.isGroup, mirror.threadId, mirror.rawId, mirror.senderId)) {
+        stopTypingMirror(mirror.threadId, mirror.isGroup);
+      }
+    }
+  }
+
   /**
    * Start or keep alive an outgoing typing mirror for a thread.
    * Sends an immediate pulse and then pulses on an interval.
    */
-  function startTypingMirror(threadId, isGroup = false) {
+  function startTypingMirror(threadId, isGroup = false, senderId = null) {
     const raw = String(threadId || '').replace(/@msgr$/, '').trim();
+    const cleanSender = senderId ? String(senderId).replace(/@msgr$/, '').trim() : raw;
     if (!raw || raw === 'undefined' || raw === 'null') return;
-    if (!shouldAutoReply(isGroup)) return;
 
     const resolved = resolveThreadId(raw);
     const mirrorTarget = (resolved && CANONICAL_UID_RE.test(resolved)) ? resolved : raw;
+    if (!shouldAutoReply(isGroup, mirrorTarget, raw, cleanSender)) {
+      debug(`skipped auto-reply typing for thread ${mirrorTarget}`);
+      return;
+    }
+
     const key = getThreadKey(mirrorTarget, isGroup);
     const existing = activeTypingMirrors.get(key);
     if (existing) {
@@ -415,6 +469,10 @@ window.__typingDetectorVersion = '1.2.5 (E2EE & Socket Interceptor)';
     }
 
     const sendPulse = () => {
+      if (!shouldAutoReply(isGroup, mirrorTarget, raw, cleanSender)) {
+        stopTypingMirror(mirrorTarget, isGroup);
+        return;
+      }
       debug(`mirror typing pulse -> thread ${mirrorTarget}`);
       sendWorkerChatState(mirrorTarget, true);
       sendRawTypingPacket(raw, isGroup);
@@ -424,7 +482,14 @@ window.__typingDetectorVersion = '1.2.5 (E2EE & Socket Interceptor)';
     const intervalId = setInterval(sendPulse, MIRROR_PULSE_INTERVAL_MS);
     const inactivityTimerId = setTimeout(() => stopTypingMirror(mirrorTarget, isGroup), MIRROR_INACTIVITY_MS);
 
-    activeTypingMirrors.set(key, { intervalId, inactivityTimerId });
+    activeTypingMirrors.set(key, {
+      intervalId,
+      inactivityTimerId,
+      threadId: mirrorTarget,
+      rawId: raw,
+      senderId: cleanSender,
+      isGroup
+    });
     debug(`auto-reply typing active for thread ${mirrorTarget}`);
   }
 
@@ -740,7 +805,7 @@ window.__typingDetectorVersion = '1.2.5 (E2EE & Socket Interceptor)';
           isGroup: target.isGroup,
           isTyping: true
         });
-        startTypingMirror(target.threadId, target.isGroup);
+        startTypingMirror(target.threadId, target.isGroup, target.senderId);
       } else {
         stopTypingMirror(target.threadId, target.isGroup);
       }
@@ -774,7 +839,7 @@ window.__typingDetectorVersion = '1.2.5 (E2EE & Socket Interceptor)';
 
               if (isStart) {
                 dispatchTypingEvent({ senderId, threadId, isGroup: false });
-                startTypingMirror(senderId, false);
+                startTypingMirror(senderId, false, senderId);
               } else {
                 stopTypingMirror(senderId, false);
               }
