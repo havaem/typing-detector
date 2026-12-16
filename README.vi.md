@@ -6,6 +6,12 @@ Tiện ích mở rộng Chrome, Manifest V3, cho biết **ai đang soạn tin nh
 
 Tác giả: [havaem](https://github.com/havaem). Phiên bản `1.2.3`.
 
+## Hình ảnh giao diện
+
+![Giao diện popup theo dõi trực tiếp, gửi gõ chủ động, bỏ qua và chọn vị trí thông báo](docs/preview-popup.png)
+
+![Thông báo nổi khi có người đang gõ ngay trong tab Facebook](docs/preview-toast.png)
+
 ## Tính năng
 
 - Phát hiện đang gõ trong chat 1-1 trên `facebook.com`.
@@ -13,7 +19,7 @@ Tác giả: [havaem](https://github.com/havaem). Phiên bản `1.2.3`.
 - Trạng thái trực tiếp cho biết extension có hoạt động không: chưa mở Facebook, tab cần tải lại, chưa đăng nhập, hoặc đã kết nối.
 - Tự động phản hồi tùy chọn, phản chiếu tín hiệu đang gõ khi đối phương gõ, dừng khi họ dừng hoặc sau 5 giây không còn tín hiệu, kèm danh sách bỏ qua từng người để vẫn bật phản hồi nhưng không phản hồi riêng người đó.
 - Nút gửi "đang gõ..." chủ động cho từng người để giữ trạng thái đang gõ liên tục tới khi bạn bấm tắt.
-- Thông báo nổi gọn ngay trong tab `facebook.com` khi có người gõ từ cuộc trò chuyện khác, bấm vào mở thẳng đoạn chat.
+- Thông báo nổi gọn ngay trong tab `facebook.com` khi có người gõ từ cuộc trò chuyện khác, tùy chỉnh được 4 góc hiển thị và bấm vào mở thẳng đoạn chat.
 - Lưu 200 sự kiện gần nhất trong `chrome.storage.local`, có tìm kiếm và xóa.
 - Giao diện Tiếng Việt và English.
 
