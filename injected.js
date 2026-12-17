@@ -7,7 +7,7 @@
  */
 
 window.__typingDetectorReady = true;
-window.__typingDetectorVersion = '1.3.0';
+window.__typingDetectorVersion = '1.4.0';
 
 (() => {
   // Prevent duplicate execution
