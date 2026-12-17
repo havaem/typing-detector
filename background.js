@@ -4,7 +4,9 @@
  */
 
 const MAX_LOGS = 200;
-const DEDUP_WINDOW_MS = 6000;
+const SESSION_MERGE_GAP_MS = 1800;
+const MAX_ACTIVE_AGE_MS = 45000;
+const NAME_RETRY_BACKOFF_MS = 15 * 60 * 1000;
 const BADGE_MS = 4000;
 const BADGE_COLOR = '#0084FF'; // Messenger blue
 
@@ -24,18 +26,22 @@ const HTML_FETCH_HEADERS = {
 
 const DEFAULT_SETTINGS = {
   autoReplyEnabled: true,
+  autoFetchNameEnabled: true,
   consoleLogEnabled: false,
   inPageToastEnabled: true,
   inPageToastPosition: 'bottom-left',
+  soundAlertMode: 'off',
+  pinnedUserIds: [],
   ignoredUserIds: []
 };
 
 const uidResolutionCache = new Map();
 const nameResolutionCache = new Map();
+const failedNameFetchAt = new Map();
 const pendingResolutions = new Map(); // id -> in-flight promise
 const pendingNameFetches = new Map(); // id -> in-flight promise
 let badgeTimer = null;
-let storageQueue = Promise.resolve(); // serialises read-modify-write on `logs`
+let storageQueue = Promise.resolve(); // serialises read-modify-write on storage
 
 const isCanonicalUid = (id) => CANONICAL_UID_RE.test(String(id));
 
@@ -134,38 +140,66 @@ function extractProfileNameFromHtml(html, targetIds = []) {
   return null;
 }
 
+function isValidDisplayName(senderId, value) {
+  return Boolean(value && typeof value === 'string' && value !== senderId && !/^\d+$/.test(value));
+}
+
+function resolveBestName(senderId, knownNames, customNames, fallback = null) {
+  if (customNames && isValidDisplayName(senderId, customNames[senderId])) {
+    return customNames[senderId];
+  }
+  const known = (knownNames && knownNames[senderId]) || nameResolutionCache.get(senderId);
+  if (isValidDisplayName(senderId, known)) {
+    return known;
+  }
+  if (isValidDisplayName(senderId, fallback)) {
+    return fallback;
+  }
+  return senderId;
+}
+
 /**
- * Run a read-modify-write on stored logs one at a time so concurrent events
- * can't overwrite each other. `mutate` receives the logs array and known names
- * map, and returns the array to save, or null to skip saving.
+ * Run a serialized read-modify-write on stored state so concurrent events
+ * cannot overwrite each other. `mutate` returns an object patch to save, or null.
  */
-function updateLogs(mutate) {
+function updateStorage(mutate) {
   storageQueue = storageQueue
     .then(async () => {
-      const { logs, names } = await chrome.storage.local.get(['logs', 'names']);
-      const knownNames = names && typeof names === 'object' ? names : {};
+      const data = await chrome.storage.local.get(['logs', 'names', 'customNames', 'settings']);
+      const logs = Array.isArray(data.logs) ? data.logs : [];
+      const knownNames = data.names && typeof data.names === 'object' ? data.names : {};
+      const customNames = data.customNames && typeof data.customNames === 'object' ? data.customNames : {};
+      const settings = data.settings && typeof data.settings === 'object'
+        ? { ...DEFAULT_SETTINGS, ...data.settings }
+        : { ...DEFAULT_SETTINGS };
+
       for (const [k, v] of Object.entries(knownNames)) {
         if (v) nameResolutionCache.set(k, v);
       }
-      const next = mutate(Array.isArray(logs) ? logs : [], knownNames);
-      if (next) await chrome.storage.local.set({ logs: next });
+
+      const patch = mutate({ logs, knownNames, customNames, settings });
+      if (patch && Object.keys(patch).length > 0) {
+        await chrome.storage.local.set(patch);
+      }
     })
     .catch((err) => console.warn('[TypingDetector SW] storage update failed', err));
   return storageQueue;
 }
 
-async function fetchCanonicalUid(id) {
+async function fetchCanonicalUidAndName(id) {
   const res = await fetch(`https://www.facebook.com/${encodeURIComponent(id)}`, {
     headers: HTML_FETCH_HEADERS
   });
 
   const urlMatch = res.url && res.url.match(REDIRECT_UID_RE);
-  if (urlMatch) return urlMatch[1];
-
   const html = await res.text();
   const viewerMatch = html.match(/"USER_ID":"(\d+)"/) || html.match(/"ACCOUNT_ID":"(\d+)"/);
   const viewerId = viewerMatch ? viewerMatch[1] : null;
-  return extractCanonicalUidFromHtml(html, viewerId);
+  const canonicalId = (urlMatch && urlMatch[1]) || extractCanonicalUidFromHtml(html, viewerId);
+  const targetIds = [...new Set([canonicalId, id].filter((x) => x && x !== viewerId))];
+  const name = extractProfileNameFromHtml(html, targetIds);
+
+  return { canonicalId, name };
 }
 
 async function fetchProfileInfo(id) {
@@ -212,10 +246,13 @@ async function resolveCanonicalUid(id) {
 
   // Share one fetch between concurrent requests for the same id
   if (!pendingResolutions.has(strId)) {
-    const task = fetchCanonicalUid(strId)
-      .then((canonical) => {
-        if (canonical) uidResolutionCache.set(strId, canonical);
-        return canonical || strId;
+    const task = fetchCanonicalUidAndName(strId)
+      .then(async ({ canonicalId, name }) => {
+        if (canonicalId) uidResolutionCache.set(strId, canonicalId);
+        if (name) {
+          await saveSenderName([strId, canonicalId], name);
+        }
+        return canonicalId || strId;
       })
       .catch((err) => {
         console.warn(`[TypingDetector SW] Error resolving UID for ${strId}`, err);
@@ -231,29 +268,89 @@ async function saveSenderName(ids, name) {
   const validIds = [...new Set(ids.map((x) => String(x || '').trim()).filter(Boolean))];
   if (!name || validIds.length === 0) return;
 
-  for (const id of validIds) nameResolutionCache.set(id, name);
+  for (const id of validIds) {
+    nameResolutionCache.set(id, name);
+    failedNameFetchAt.delete(id);
+  }
 
-  await updateLogs((logs, knownNames) => {
+  await updateStorage(({ logs, knownNames, customNames }) => {
     const nextNames = { ...knownNames };
-    for (const id of validIds) nextNames[id] = name;
-    chrome.storage.local.set({ names: nextNames });
+    let namesChanged = false;
+    for (const id of validIds) {
+      if (nextNames[id] !== name) {
+        nextNames[id] = name;
+        namesChanged = true;
+      }
+    }
 
-    let updated = false;
+    let logsChanged = false;
     const idSet = new Set(validIds);
-    const next = logs.map((item) => {
-      if (idSet.has(item.senderId) && item.name !== name) {
-        updated = true;
-        return { ...item, name };
+    const nextLogs = logs.map((item) => {
+      if (!idSet.has(item.senderId)) return item;
+      const preferred = resolveBestName(item.senderId, nextNames, customNames, name);
+      if (item.name !== preferred) {
+        logsChanged = true;
+        return { ...item, name: preferred };
       }
       return item;
     });
-    return updated ? next : null;
+
+    const patch = {};
+    if (namesChanged) patch.names = nextNames;
+    if (logsChanged) patch.logs = nextLogs;
+    return patch;
   });
 }
 
-async function resolveProfileName(id) {
+async function setCustomSenderName(id, rawCustomName) {
+  const strId = String(id || '').trim();
+  if (!strId) return { success: false, id: strId, customName: null, displayName: strId };
+
+  const cleaned = typeof rawCustomName === 'string'
+    ? rawCustomName.replace(/\s+/g, ' ').trim().slice(0, 80)
+    : '';
+
+  let displayName = strId;
+  await updateStorage(({ logs, knownNames, customNames }) => {
+    const nextCustom = { ...customNames };
+    if (cleaned) {
+      nextCustom[strId] = cleaned;
+    } else {
+      delete nextCustom[strId];
+    }
+
+    displayName = resolveBestName(strId, knownNames, nextCustom, null);
+    let logsChanged = false;
+    const nextLogs = logs.map((item) => {
+      if (item.senderId === strId && item.name !== displayName) {
+        logsChanged = true;
+        return { ...item, name: displayName };
+      }
+      return item;
+    });
+
+    const patch = { customNames: nextCustom };
+    if (logsChanged) patch.logs = nextLogs;
+    return patch;
+  });
+
+  return { success: true, id: strId, customName: cleaned || null, displayName };
+}
+
+async function resolveProfileName(id, options = {}) {
   const strId = String(id || '').trim();
   if (!strId) return { success: false, id: strId, name: null };
+
+  if (options.isAutomatic) {
+    const cached = nameResolutionCache.get(strId);
+    if (isValidDisplayName(strId, cached)) {
+      return { success: true, id: strId, name: cached };
+    }
+    const lastFailed = failedNameFetchAt.get(strId) || 0;
+    if (Date.now() - lastFailed < NAME_RETRY_BACKOFF_MS) {
+      return { success: false, id: strId, name: null };
+    }
+  }
 
   if (!pendingNameFetches.has(strId)) {
     const task = fetchProfileInfo(strId)
@@ -267,10 +364,13 @@ async function resolveProfileName(id) {
           await saveSenderName([strId, resolvedId], name);
           return { success: true, id: resolvedId, name };
         }
+        failedNameFetchAt.set(strId, Date.now());
+        failedNameFetchAt.set(resolvedId, Date.now());
         return { success: false, id: resolvedId, name: null };
       })
       .catch((err) => {
         console.warn(`[TypingDetector SW] Error fetching name for ${strId}`, err);
+        failedNameFetchAt.set(strId, Date.now());
         return { success: false, id: strId, name: null };
       })
       .finally(() => pendingNameFetches.delete(strId));
@@ -291,27 +391,51 @@ function clearBadge() {
 }
 
 async function updateStoredSenderIds(fromId, toId) {
-  await updateLogs((logs, knownNames) => {
-    let updated = false;
-    const resolvedName = knownNames[toId] || knownNames[fromId] || nameResolutionCache.get(toId) || nameResolutionCache.get(fromId);
-    const next = logs.map((item) => {
+  if (!fromId || !toId || fromId === toId) return;
+
+  await updateStorage(({ logs, knownNames, customNames, settings }) => {
+    const patch = {};
+    let nextCustom = customNames;
+
+    if (customNames[fromId] && !customNames[toId]) {
+      nextCustom = { ...customNames, [toId]: customNames[fromId] };
+      delete nextCustom[fromId];
+      patch.customNames = nextCustom;
+    }
+
+    const fallbackResolved = knownNames[fromId] || nameResolutionCache.get(fromId) || null;
+    const bestName = resolveBestName(toId, knownNames, nextCustom, fallbackResolved);
+
+    let logsUpdated = false;
+    const nextLogs = logs.map((item) => {
       if (item.senderId === fromId || item.name === fromId) {
-        updated = true;
-        const existingName = item.name && item.name !== fromId && !/^\d+$/.test(item.name) ? item.name : null;
-        return { ...item, senderId: toId, name: resolvedName || existingName || toId };
+        logsUpdated = true;
+        const existingName = isValidDisplayName(fromId, item.name) ? item.name : null;
+        return {
+          ...item,
+          senderId: toId,
+          threadId: item.threadId === fromId ? toId : item.threadId,
+          name: isValidDisplayName(toId, bestName) ? bestName : (existingName || toId)
+        };
       }
       return item;
     });
-    return updated ? next : null;
-  });
+    if (logsUpdated) patch.logs = nextLogs;
 
-  try {
-    const { settings } = await chrome.storage.local.get(['settings']);
-    if (settings && Array.isArray(settings.ignoredUserIds) && settings.ignoredUserIds.includes(fromId)) {
-      const nextIgnored = [...new Set(settings.ignoredUserIds.map((id) => (id === fromId ? toId : id)))];
-      await chrome.storage.local.set({ settings: { ...settings, ignoredUserIds: nextIgnored } });
+    let settingsUpdated = false;
+    const nextSettings = { ...settings };
+    if (Array.isArray(settings.ignoredUserIds) && settings.ignoredUserIds.includes(fromId)) {
+      nextSettings.ignoredUserIds = [...new Set(settings.ignoredUserIds.map((id) => (id === fromId ? toId : id)))];
+      settingsUpdated = true;
     }
-  } catch (e) {}
+    if (Array.isArray(settings.pinnedUserIds) && settings.pinnedUserIds.includes(fromId)) {
+      nextSettings.pinnedUserIds = [...new Set(settings.pinnedUserIds.map((id) => (id === fromId ? toId : id)))];
+      settingsUpdated = true;
+    }
+    if (settingsUpdated) patch.settings = nextSettings;
+
+    return patch;
+  });
 }
 
 async function handleLogTypingEvent(payload) {
@@ -323,49 +447,128 @@ async function handleLogTypingEvent(payload) {
 
   const senderId = uidResolutionCache.get(rawSenderId) || rawSenderId;
   const now = Date.now();
+  const startedAt = payload.timestamp || now;
+  const sessionId = payload.id || `${startedAt}_${Math.random().toString(36).substring(2, 9)}`;
   const entry = {
-    id: payload.id || `${now}_${Math.random().toString(36).substring(2, 9)}`,
+    id: sessionId,
+    sessionIds: [sessionId],
     senderId,
     threadId: payload.threadId || senderId,
     name: nameResolutionCache.get(senderId) || senderId,
     receiver: String(payload.receiver || 'You').trim(),
     isGroup: false,
     status: payload.status || 'typing',
-    timestamp: payload.timestamp || now,
-    timeStr: payload.timeStr || formatTimeString(now)
+    active: true,
+    mirrored: !!payload.mirrored,
+    durationMs: null,
+    timestamp: startedAt,
+    endedAt: null,
+    timeStr: payload.timeStr || formatTimeString(startedAt)
   };
 
   let isNewEntry = false;
-  await updateLogs((logs, knownNames) => {
-    const resolvedName = knownNames[entry.senderId] || knownNames[rawSenderId] || nameResolutionCache.get(entry.senderId);
-    if (resolvedName) entry.name = resolvedName;
+  let autoFetchEnabled = true;
 
-    // Same sender as the newest log within the window: just refresh its timestamp
-    const top = logs[0];
-    const isSameEntity = top &&
-      (top.senderId || top.name) === entry.senderId &&
-      top.receiver === entry.receiver &&
-      !top.isGroup;
+  await updateStorage(({ logs, knownNames, customNames, settings }) => {
+    autoFetchEnabled = settings.autoFetchNameEnabled !== false;
+    const fallbackName = knownNames[rawSenderId] || customNames[rawSenderId] || null;
+    entry.name = resolveBestName(entry.senderId, knownNames, customNames, fallbackName);
 
-    if (isSameEntity && Math.abs(entry.timestamp - top.timestamp) < DEDUP_WINDOW_MS) {
-      top.timestamp = entry.timestamp;
-      top.timeStr = entry.timeStr;
-      if (resolvedName) top.name = resolvedName;
-      return logs;
+    const cleanedLogs = logs.map((item) => {
+      if (item.active && now - item.timestamp >= MAX_ACTIVE_AGE_MS) {
+        return { ...item, active: false };
+      }
+      return item;
+    });
+
+    const mergeIdx = cleanedLogs.findIndex((item) => {
+      if (item.isGroup || item.receiver !== entry.receiver) return false;
+      const sameSender = (item.senderId || item.name) === entry.senderId || item.senderId === rawSenderId;
+      if (!sameSender) return false;
+      if (item.active && now - item.timestamp < MAX_ACTIVE_AGE_MS) return true;
+      const refTime = item.endedAt || item.timestamp;
+      return Math.abs(entry.timestamp - refTime) < SESSION_MERGE_GAP_MS;
+    });
+
+    if (mergeIdx !== -1) {
+      const target = cleanedLogs[mergeIdx];
+      const existingIds = Array.isArray(target.sessionIds) ? target.sessionIds : [target.id].filter(Boolean);
+      const nextSessionIds = existingIds.includes(sessionId)
+        ? existingIds
+        : [...existingIds, sessionId].slice(-6);
+      const updatedItem = {
+        ...target,
+        name: isValidDisplayName(target.senderId, entry.name) ? entry.name : target.name,
+        active: true,
+        mirrored: Boolean(target.mirrored || entry.mirrored),
+        sessionIds: nextSessionIds
+      };
+      const nextLogs = [...cleanedLogs];
+      nextLogs[mergeIdx] = updatedItem;
+      return { logs: nextLogs };
     }
 
     isNewEntry = true;
-    return [entry, ...logs].slice(0, MAX_LOGS); // newest first, capped
+    return { logs: [entry, ...cleanedLogs].slice(0, MAX_LOGS) };
   });
 
   if (!isNewEntry) return;
   showTypingBadge();
 
-  // Not a 1000... ID yet: resolve it in the background and patch the stored logs
+  let targetUid = senderId;
   if (!isCanonicalUid(rawSenderId)) {
     const canonical = await resolveCanonicalUid(rawSenderId);
-    if (canonical && canonical !== rawSenderId) await updateStoredSenderIds(rawSenderId, canonical);
+    if (canonical && canonical !== rawSenderId) {
+      targetUid = canonical;
+      await updateStoredSenderIds(rawSenderId, canonical);
+    }
   }
+
+  if (autoFetchEnabled && !isValidDisplayName(targetUid, nameResolutionCache.get(targetUid))) {
+    resolveProfileName(targetUid, { isAutomatic: true }).catch(() => {});
+  }
+}
+
+async function handleCompleteTypingEvent(payload) {
+  if (!payload || (!payload.id && !payload.senderId)) return;
+
+  const rawSenderId = String(payload.rawSenderId || payload.senderId || '').trim();
+  const resolvedSender = uidResolutionCache.get(rawSenderId) || String(payload.senderId || '').trim();
+  const sessionId = payload.id ? String(payload.id) : null;
+
+  await updateStorage(({ logs }) => {
+    let idx = -1;
+    if (sessionId) {
+      idx = logs.findIndex((item) =>
+        item.id === sessionId || (Array.isArray(item.sessionIds) && item.sessionIds.includes(sessionId))
+      );
+    }
+    if (idx === -1 && resolvedSender) {
+      idx = logs.findIndex((item) =>
+        item.active && (item.senderId === resolvedSender || item.senderId === rawSenderId)
+      );
+    }
+    if (idx === -1) return null;
+
+    const target = logs[idx];
+    const endedAt = Math.max(target.endedAt || 0, payload.endedAt || Date.now());
+    const computedDuration = Math.max(
+      target.durationMs || 0,
+      payload.durationMs || 0,
+      endedAt - target.timestamp,
+      1000
+    );
+
+    const nextLogs = [...logs];
+    nextLogs[idx] = {
+      ...target,
+      active: false,
+      endedAt,
+      durationMs: computedDuration,
+      mirrored: Boolean(target.mirrored || payload.mirrored)
+    };
+    return { logs: nextLogs };
+  });
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -374,23 +577,32 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   switch (message.action) {
     case 'RESOLVE_UID':
       resolveCanonicalUid(String(message.id || '').trim()).then((canonicalId) => sendResponse({ canonicalId }));
-      return true; // async response
+      return true;
 
     case 'FETCH_NAME':
       resolveProfileName(String(message.id || '').trim()).then((result) => sendResponse(result));
-      return true; // async response
+      return true;
+
+    case 'SET_CUSTOM_NAME':
+      setCustomSenderName(message.id, message.name).then((result) => sendResponse(result));
+      return true;
 
     case 'LOG_TYPING_EVENT':
       handleLogTypingEvent(message.payload);
       sendResponse({ success: true });
       return false;
 
+    case 'COMPLETE_TYPING_EVENT':
+      handleCompleteTypingEvent(message.payload);
+      sendResponse({ success: true });
+      return false;
+
     case 'CLEAR_HISTORY':
-      updateLogs(() => []).then(() => {
+      updateStorage(() => ({ logs: [] })).then(() => {
         clearBadge();
         sendResponse({ success: true });
       });
-      return true; // async response
+      return true;
   }
 
   return false;
@@ -399,12 +611,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 chrome.action.setBadgeBackgroundColor({ color: BADGE_COLOR });
 
 chrome.runtime.onInstalled.addListener(() => {
-  chrome.storage.local.get(['settings', 'language', 'logs', 'names'], (res) => {
+  chrome.storage.local.get(['settings', 'language', 'logs', 'names', 'customNames'], (res) => {
     const updates = {};
-    if (!res.settings) updates.settings = DEFAULT_SETTINGS;
+    if (!res.settings) {
+      updates.settings = DEFAULT_SETTINGS;
+    } else {
+      updates.settings = { ...DEFAULT_SETTINGS, ...res.settings };
+    }
     if (!res.language) updates.language = 'en';
     if (!Array.isArray(res.logs)) updates.logs = [];
     if (!res.names || typeof res.names !== 'object') updates.names = {};
+    if (!res.customNames || typeof res.customNames !== 'object') updates.customNames = {};
 
     if (Object.keys(updates).length > 0) chrome.storage.local.set(updates);
   });

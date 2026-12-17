@@ -10,21 +10,36 @@
   const MSG_FROM_CONTENT = 'TYPING_DETECTOR_CONTENT';
   const DEFAULT_SETTINGS = {
     autoReplyEnabled: true,
+    autoFetchNameEnabled: true,
     consoleLogEnabled: false,
     inPageToastEnabled: true,
     inPageToastPosition: 'bottom-left',
+    soundAlertMode: 'off',
+    pinnedUserIds: [],
     ignoredUserIds: []
   };
   const VALID_TOAST_POSITIONS = new Set(['top-left', 'top-right', 'bottom-left', 'bottom-right']);
+  const VALID_SOUND_MODES = new Set(['off', 'all', 'pinned']);
 
   const REQUEST_TIMEOUT_MS = 800;
   const TOAST_INACTIVITY_MS = 5500;
   const DISMISS_COOLDOWN_MS = 6000;
+  const SOUND_COOLDOWN_MS = 4000;
   const MAX_TOASTS = 3;
 
   const TOAST_TEXT = {
-    vi: { typing: 'Đang gõ...', openChat: 'Mở đoạn chat', close: 'Đóng' },
-    en: { typing: 'Typing...', openChat: 'Open chat', close: 'Close' }
+    vi: {
+      typing: 'Đang gõ...',
+      typingMirrored: 'Đang gõ... · Đang phản hồi',
+      openChat: 'Mở đoạn chat',
+      close: 'Đóng'
+    },
+    en: {
+      typing: 'Typing...',
+      typingMirrored: 'Typing... · Auto-replying',
+      openChat: 'Open chat',
+      close: 'Close'
+    }
   };
 
   const TOAST_CSS = `
@@ -178,12 +193,15 @@
 
   let currentSettings = { ...DEFAULT_SETTINGS };
   let savedNames = {};
+  let customNames = {};
   let currentLang = 'vi';
 
   let toastHost = null;
   let toastStack = null;
+  let audioCtx = null;
   const activeToasts = new Map(); // senderId -> toast state
   const dismissedUntil = new Map(); // senderId -> timestamp
+  const lastSoundBySender = new Map(); // senderId -> timestamp
 
   const postToPage = (message) => window.postMessage({ source: MSG_FROM_CONTENT, ...message }, '*');
   const sendToBackground = (message) => chrome.runtime.sendMessage(message);
@@ -195,8 +213,58 @@
   }
 
   function getDisplayName(senderId) {
+    const custom = customNames[senderId];
+    if (isResolvedName(senderId, custom)) return custom;
     const saved = savedNames[senderId];
     return isResolvedName(senderId, saved) ? saved : senderId;
+  }
+
+  function playTypingChime() {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      if (!audioCtx) audioCtx = new Ctx();
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+      const now = audioCtx.currentTime;
+      const notes = [587.33, 880];
+      notes.forEach((freq, idx) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        const start = now + idx * 0.085;
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(0.07, start + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.18);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(start);
+        osc.stop(start + 0.19);
+      });
+    } catch (e) {}
+  }
+
+  function isSenderPinned(senderId, previousSenderId) {
+    const list = Array.isArray(currentSettings.pinnedUserIds) ? currentSettings.pinnedUserIds : [];
+    if (list.length === 0) return false;
+    return list.includes(senderId) || Boolean(previousSenderId && list.includes(previousSenderId));
+  }
+
+  function maybePlayTypingSound(senderId, payload) {
+    if (!payload || !payload.isNewSession) return;
+    const mode = VALID_SOUND_MODES.has(currentSettings.soundAlertMode) ? currentSettings.soundAlertMode : 'off';
+    if (mode === 'off') return;
+    if (mode === 'pinned' && !isSenderPinned(senderId, payload.previousSenderId)) return;
+    if (payload.isCurrentChat && document.visibilityState === 'visible') return;
+
+    const now = Date.now();
+    if (now < (dismissedUntil.get(senderId) || 0)) return;
+    if (now - (lastSoundBySender.get(senderId) || 0) < SOUND_COOLDOWN_MS) return;
+
+    lastSoundBySender.set(senderId, now);
+    playTypingChime();
   }
 
   function getToastPosition() {
@@ -262,21 +330,40 @@
       const hasName = isResolvedName(senderId, displayName);
       entry.nameEl.textContent = displayName;
       entry.nameEl.className = `name${hasName ? '' : ' is-id'}`;
-      entry.metaEl.textContent = t.typing;
+      entry.metaEl.textContent = entry.mirrored ? t.typingMirrored : t.typing;
       entry.el.title = t.openChat;
       entry.closeEl.setAttribute('aria-label', t.close);
     }
   }
 
-  function showTypingToast(senderId) {
+  function migrateActiveToastKey(fromId, toId) {
+    if (!fromId || !toId || fromId === toId || !activeToasts.has(fromId)) return;
+    if (activeToasts.has(toId)) {
+      removeToast(fromId, false);
+      return;
+    }
+    const entry = activeToasts.get(fromId);
+    activeToasts.delete(fromId);
+    entry.senderId = toId;
+    clearTimeout(entry.timer);
+    entry.timer = setTimeout(() => removeToast(entry.senderId, false), TOAST_INACTIVITY_MS);
+    activeToasts.set(toId, entry);
+    refreshActiveToastLabels();
+  }
+
+  function showTypingToast(senderId, options = {}) {
     if (currentSettings.inPageToastEnabled === false) return;
     const until = dismissedUntil.get(senderId) || 0;
     if (Date.now() < until) return;
 
     const existing = activeToasts.get(senderId);
     if (existing) {
+      if (typeof options.mirrored === 'boolean') {
+        existing.mirrored = options.mirrored;
+      }
+      refreshActiveToastLabels();
       clearTimeout(existing.timer);
-      existing.timer = setTimeout(() => removeToast(senderId, false), TOAST_INACTIVITY_MS);
+      existing.timer = setTimeout(() => removeToast(existing.senderId, false), TOAST_INACTIVITY_MS);
       return;
     }
 
@@ -292,7 +379,7 @@
     const t = getToastStrings();
     const displayName = getDisplayName(senderId);
     const hasName = isResolvedName(senderId, displayName);
-    const chatUrl = `https://www.facebook.com/messages/t/${encodeURIComponent(senderId)}`;
+    const mirrored = !!options.mirrored;
 
     const el = document.createElement('div');
     el.className = 'toast';
@@ -313,10 +400,12 @@
 
     const metaEl = document.createElement('div');
     metaEl.className = 'meta';
-    metaEl.textContent = t.typing;
+    metaEl.textContent = mirrored ? t.typingMirrored : t.typing;
 
     body.appendChild(nameEl);
     body.appendChild(metaEl);
+
+    const entry = { senderId, el, nameEl, metaEl, closeEl: null, timer: null, mirrored };
 
     const closeEl = document.createElement('button');
     closeEl.type = 'button';
@@ -325,12 +414,14 @@
     closeEl.innerHTML = '&times;';
     closeEl.addEventListener('click', (e) => {
       e.stopPropagation();
-      removeToast(senderId, true);
+      removeToast(entry.senderId, true);
     });
+    entry.closeEl = closeEl;
 
     el.addEventListener('click', () => {
-      removeToast(senderId, true);
-      window.open(chatUrl, '_blank', 'noopener,noreferrer');
+      const targetId = entry.senderId;
+      removeToast(targetId, true);
+      window.open(`https://www.facebook.com/messages/t/${encodeURIComponent(targetId)}`, '_blank', 'noopener,noreferrer');
     });
 
     el.appendChild(dots);
@@ -338,8 +429,8 @@
     el.appendChild(closeEl);
     stack.appendChild(el);
 
-    const timer = setTimeout(() => removeToast(senderId, false), TOAST_INACTIVITY_MS);
-    activeToasts.set(senderId, { el, nameEl, metaEl, closeEl, timer });
+    entry.timer = setTimeout(() => removeToast(entry.senderId, false), TOAST_INACTIVITY_MS);
+    activeToasts.set(senderId, entry);
 
     requestAnimationFrame(() => el.classList.add('show'));
   }
@@ -349,22 +440,29 @@
     const senderId = String(payload.senderId).trim();
     if (!senderId) return;
 
+    if (payload.previousSenderId) {
+      migrateActiveToastKey(String(payload.previousSenderId).trim(), senderId);
+    }
+
     if (!payload.isTyping) {
       dismissedUntil.delete(senderId);
       removeToast(senderId, false);
       return;
     }
 
+    maybePlayTypingSound(senderId, payload);
+
     if (payload.isCurrentChat && document.visibilityState === 'visible') {
       return;
     }
-    showTypingToast(senderId);
+    showTypingToast(senderId, { mirrored: !!payload.mirrored });
   }
 
   // Push settings down to the page context, now and whenever the popup changes them
-  chrome.storage.local.get(['settings', 'names', 'language'], (res) => {
+  chrome.storage.local.get(['settings', 'names', 'customNames', 'language'], (res) => {
     currentSettings = { ...DEFAULT_SETTINGS, ...(res.settings || {}) };
     if (res.names && typeof res.names === 'object') savedNames = res.names;
+    if (res.customNames && typeof res.customNames === 'object') customNames = res.customNames;
     if (res.language) currentLang = res.language;
     postToPage({ type: 'SETTINGS_UPDATE', settings: currentSettings });
   });
@@ -379,6 +477,10 @@
     }
     if (changes.names) {
       savedNames = changes.names.newValue || {};
+      refreshActiveToastLabels();
+    }
+    if (changes.customNames) {
+      customNames = changes.customNames.newValue || {};
       refreshActiveToastLabels();
     }
     if (changes.language && changes.language.newValue) {
@@ -453,6 +555,8 @@
     } else if (data.type === 'TYPING_EVENT' && data.payload && data.payload.senderId) {
       // The worker may be waking up; a dropped message is acceptable
       sendToBackground({ action: 'LOG_TYPING_EVENT', payload: data.payload }).catch(() => {});
+    } else if (data.type === 'TYPING_SESSION_END' && data.payload && data.payload.senderId) {
+      sendToBackground({ action: 'COMPLETE_TYPING_EVENT', payload: data.payload }).catch(() => {});
     } else if (data.type === 'RESOLVE_UID' && data.id) {
       sendToBackground({ action: 'RESOLVE_UID', id: data.id })
         .then((res) => {

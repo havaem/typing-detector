@@ -31,12 +31,12 @@
 
 ## Tính năng nổi bật
 
-- **Bắt tín hiệu thời gian thực qua Socket & E2EE Worker** — Đọc trực tiếp tín hiệu đang gõ từ LightSpeed DGW WebSocket, Armadillo E2EE SharedWorker (`MessagePort`) và luồng MQTT dự phòng cho các cuộc trò chuyện 1-1 trên `facebook.com`.
-- **Thông báo nổi ngay trong tab Facebook (In-Page Toast)** — Hiển thị thẻ thông báo gọn nhẹ cô lập bằng Shadow DOM ngay khi có người bắt đầu gõ ở cuộc trò chuyện khác. Cho phép **tùy chọn 4 góc màn hình** và bấm mở thẳng khung chat.
+- **Bắt tín hiệu theo phiên gõ thực & đo thời lượng gõ** — Đọc trực tiếp tín hiệu từ LightSpeed DGW WebSocket, Armadillo E2EE SharedWorker (`MessagePort`) và luồng MQTT dự phòng trên `facebook.com`; gom chính xác một lượt gõ liên tục thành một phiên duy nhất, đếm giây đang gõ trực tiếp và lưu lại **thời lượng gõ** kèm nhãn đã phản hồi.
+- **Thông báo nổi trên Facebook & Âm báo Web Audio** — Hiển thị thẻ thông báo gọn nhẹ cô lập bằng Shadow DOM (tùy chọn **4 góc màn hình**, báo trực tiếp trạng thái `Đang phản hồi` và bấm mở thẳng khung chat), kết hợp **âm báo nhẹ bằng Web Audio** tùy chọn (`Tắt` / `Tất cả` / `Chỉ người đã ghim`) ngay cả khi đang ở tab khác.
 - **Tự động phản hồi "Đang gõ..." (Reactive Mirror)** — Gửi ngược tín hiệu đang gõ trong lúc đối phương gõ, dừng ngay lập tức khi họ ngừng gõ hoặc sau 5 giây không còn tín hiệu.
-- **Danh sách bỏ qua theo từng người** — Vẫn bật tự động phản hồi chung nhưng bỏ qua những người chỉ định. Có thể bật/tắt ngay trên từng dòng hoặc thêm trước bằng UID / link trang cá nhân Facebook.
-- **Gửi "Đang gõ..." chủ động (Hold Typing)** — Chủ động giữ trạng thái `đang gõ...` liên tục phía đối phương chỉ với 1 bấm (hoạt động độc lập kể cả khi tắt Auto-reply), tự đồng bộ trạng thái thực mỗi khi đóng/mở lại popup.
-- **Gom lịch sử thông minh & lấy tên hiển thị** — Lưu tối đa 200 sự kiện gần nhất, gom theo từng người kèm số lần gõ, bấm mở xem 10 mốc giờ chi tiết, tìm kiếm tức thì, tự đổi ID nội bộ (`6100…`) sang UID chuẩn (`1000…`) và lấy tên hồ sơ chỉ với 1 bấm.
+- **Danh sách bỏ qua & Ghim liên hệ quan trọng** — Bỏ qua phản hồi tự động cho từng người chỉ định, đồng thời **ghim liên hệ ưu tiên** lên đầu danh sách để theo dõi nhanh và kết hợp cùng chế độ âm báo riêng.
+- **Khởi chạy "Gửi đang gõ chủ động" cho bất kỳ ai** — Giữ trạng thái `đang gõ...` liên tục bằng nút trên từng dòng hoặc mở **bộ khởi chạy chủ động** trên thanh công cụ để gửi tới bất kỳ UID, `@username`, link Facebook/Messenger nào (kể cả người chưa từng gõ cho bạn) hay chọn nhanh **đoạn chat đang mở trên Facebook**.
+- **Tự động lấy tên, Đặt biệt danh & Xuất lịch sử JSON** — Tự phân giải ID nội bộ (`6100…` → `1000…`) và tự lấy tên hiển thị ngầm cho người mới, cho phép **đặt tên gợi nhớ tùy chỉnh** không bị ghi đè, mở nhanh khung chat và xuất toàn bộ thống kê/lịch sử ra tệp `.json` cục bộ.
 - **Chẩn đoán trạng thái kết nối thật** — Báo chính xác trạng thái hoạt động (`Đang theo dõi`, `Đang kết nối...`, `Chưa mở Facebook`, `Cần tải lại tab Facebook`, `Chưa đăng nhập`) kèm nút Mở / Tải lại nhanh.
 - **Thuần JS, không thư viện ngoài, không bước build** — Cài trực tiếp từ mã nguồn trên Chrome, Edge, Brave hoặc Arc.
 
@@ -76,9 +76,9 @@ flowchart LR
     Feed["Danh sách gom nhóm & Điều khiển"]
   end
 
-  Hooks -- "TYPING_EVENT & TYPING_STATE" --> Bridge
+  Hooks -- "TYPING_EVENT / TYPING_STATE / TYPING_SESSION_END" --> Bridge
   Bridge --> Toast
-  Bridge -- "LOG_TYPING_EVENT / RESOLVE_UID" --> Worker
+  Bridge -- "LOG_TYPING_EVENT / COMPLETE_TYPING_EVENT / RESOLVE_UID" --> Worker
   Store <-->|"chrome.storage.local"| UI
   UI -- "GET_STATUS / SET_MANUAL_TYPING" --> Bridge
   Bridge <--> Mirror
@@ -88,10 +88,10 @@ flowchart LR
 | Tệp | Vai trò |
 |---|---|
 | `manifest.json` | Cấu hình Manifest V3; nạp `injected.js` ở `MAIN` world ngay lúc `document_start` và `content.js` ở `ISOLATED` world trên `facebook.com`. |
-| `injected.js` | Hook `WebSocket`, `SharedWorker`, `Worker` và `MessagePort`; phân tích gói đang gõ; điều phối nhịp phản hồi tự động và phiên gõ chủ động. |
-| `content.js` | Đồng bộ cài đặt xuống trang, chuyển tiếp yêu cầu giữa popup và trang, dựng thông báo nổi bằng Shadow DOM không xung đột CSS với Facebook. |
-| `background.js` | Xử lý ghi log tuần tự chống ghi đè, khử trùng lặp, hiển thị badge `...`, đổi ID nội bộ sang UID chuẩn và lấy tên hiển thị. |
-| `popup.html` / `popup.css` / `popup.js` | Giao diện tối giản cố định bố cục không gây layout shift, hỗ trợ song ngữ Việt / Anh, tìm kiếm nhanh và kiểm tra kết nối. |
+| `injected.js` | Hook `WebSocket`, `SharedWorker`, `Worker` và `MessagePort`; quản lý vòng đời phiên gõ đến, nhận diện chat đang mở, điều phối phản hồi tự động và phiên gõ chủ động. |
+| `content.js` | Đồng bộ cài đặt xuống trang, chuyển tiếp yêu cầu giữa popup và trang, dựng thông báo nổi Shadow DOM kèm trạng thái phản hồi và phát âm báo Web Audio. |
+| `background.js` | Ghi log tuần tự chống ghi đè, gộp phiên đa tab, cập nhật thời lượng gõ, hiển thị badge `...`, tự phân giải UID chuẩn, lấy tên ngầm và lưu biệt danh tùy chỉnh. |
+| `popup.html` / `popup.css` / `popup.js` | Giao diện tối giản không gây layout shift, song ngữ Việt / Anh, tìm kiếm nhanh, ghim liên hệ, đặt biệt danh, khởi chạy gõ chủ động và xuất JSON. |
 
 ---
 
@@ -112,12 +112,13 @@ flowchart LR
 | Điều khiển | Chức năng |
 |---|---|
 | **Công tắc Tự động phản hồi** | Bật / tắt gửi ngược tín hiệu đang gõ cho các cuộc trò chuyện 1-1. |
-| **Quản lý (Danh sách bỏ qua)** | Xem, xóa hoặc thêm trước UID / link Facebook của những người bạn không muốn tự động phản hồi gõ. |
-| **Nút khung thoại** trên từng dòng | Bật / tắt **Gửi đang gõ chủ động** liên tục tới người đó cho đến khi bấm dừng. |
+| **Quản lý (Danh sách bỏ qua)** | Xem, xóa hoặc thêm trước UID, `@username` hay link Facebook của những người bạn không muốn tự động phản hồi gõ. |
+| **Nút khung thoại trên thanh công cụ** | Mở **Bộ khởi chạy gửi gõ chủ động**: nhập bất kỳ UID / username / link nào hoặc chọn nhanh đoạn chat đang mở trên Facebook để giữ trạng thái đang gõ. |
+| **Nút khung thoại** trên từng dòng | Bật / tắt nhanh **Gửi đang gõ chủ động** liên tục tới người đó. |
 | **Nút vòng tròn gạch chéo** | Đưa người đó vào hoặc gỡ khỏi danh sách bỏ qua phản hồi chỉ với 1 bấm. |
-| **Nút `Lấy tên`** | Tự truy vấn và lưu tên hiển thị Facebook khi ban đầu chỉ có UID dạng số. |
-| **Bấm vào dòng / mũi tên** | Mở xem tối đa 10 mốc thời gian gõ gần nhất của người đó. |
-| **Menu `⋯` → Thông báo Facebook** | Bật / tắt thẻ thông báo nổi trên Facebook và chọn góc hiển thị (`Trên trái`, `Trên phải`, `Dưới trái`, `Dưới phải`). |
+| **Bấm vào dòng / mũi tên** | Mở ngăn chi tiết gồm nút **`Mở chat`**, **`Đặt tên`** gợi nhớ, **`Ghim`** liên hệ lên đầu và 10 mốc giờ gần nhất kèm thời lượng gõ & nhãn phản hồi. |
+| **Menu `⋯` → Thông báo & Âm báo** | Bật / tắt thông báo nổi trên Facebook, chọn 4 góc hiển thị và chuyển chế độ **Âm báo đang gõ** (`Tắt` / `Tất cả` / `Đã ghim`). |
+| **Menu `⋯` → Xuất lịch sử (.json)** | Tải về tệp JSON tổng hợp thống kê từng liên hệ và toàn bộ lịch sử phiên gõ cục bộ. |
 
 > **Phạm vi hỗ trợ:** Tập trung cho trò chuyện 1-1 trên `facebook.com`. Hiện chưa hỗ trợ chat nhóm và `messenger.com`.
 

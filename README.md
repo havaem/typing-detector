@@ -31,12 +31,12 @@
 
 ## Key Features
 
-- **Real-Time Socket & E2EE Worker Detection** — Intercepts incoming typing indicators directly from Meta LightSpeed DGW WebSockets, Armadillo E2EE SharedWorkers (`MessagePort`), and legacy MQTT streams in direct 1-on-1 chats on `facebook.com`.
-- **In-Page Floating Facebook Toast** — Renders a lightweight, CSS-isolated Shadow DOM alert directly inside your open Facebook tab whenever someone starts typing in another conversation. Supports **4 configurable screen corners** and one-click navigation to the chat.
+- **Reactive Session & Duration Tracking** — Intercepts typing signals from Meta LightSpeed DGW WebSockets, Armadillo E2EE SharedWorkers (`MessagePort`), and legacy MQTT streams on `facebook.com`; tracks continuous typing episodes as unified sessions with live elapsed seconds, **exact typing durations**, and auto-reply badges.
+- **In-Page Facebook Toast & Web Audio Chime** — Renders a CSS-isolated Shadow DOM alert with **4 configurable screen corners**, live `Auto-replying` status, and one-click chat navigation, paired with an optional zero-permission **Web Audio chime** (`Off` / `All` / `Pinned`) audible even from background tabs.
 - **Reactive Auto-Reply Typing Mirror** — Optionally mirrors a live typing indicator back while the other person is typing, stopping immediately as soon as they stop or after 5 seconds of silence.
-- **Per-Contact Ignore List** — Keep global auto-reply enabled while skipping specific people. Manage ignored contacts from each row or pre-add anyone by Facebook UID or profile URL.
-- **Manual "Hold Typing" on Demand** — Toggle a continuous outgoing typing indicator for any contact with one click—even when global auto-reply is off—synced live across popup opens and closes.
-- **Grouped Activity Feed & Name Resolution** — Collapses up to 200 recent events by sender with typing counts, expandable timestamps, instant search, automatic canonical UID resolution (`6100…` → `1000…`), and one-click profile name lookup.
+- **Per-Contact Ignore List & Contact Pinning** — Keep global auto-reply enabled while skipping specific people, and **pin priority contacts** to the top of your feed for instant tracking and targeted sound alerts.
+- **Proactive "Hold Typing" Launcher** — Toggle continuous outgoing typing from any contact row or open the toolbar **Hold Typing Launcher** to target any Facebook UID, `@username`, or profile/Messenger URL—even before they ever type to you—or pick **currently open Facebook chats** in one click.
+- **Auto Name Resolution, Custom Nicknames & JSON Export** — Automatically resolves internal entity IDs (`6100…` → `1000…`) and fetches profile names in the background, supports persistent **custom nicknames**, direct Messenger chat opening, and one-click local `.json` history export.
 - **Live Connection Diagnostics** — Accurately reports whether monitoring is active (`Monitoring`, `Connecting...`, `Facebook is not open`, `Reload your Facebook tab`, or `Not logged in`) with quick recovery actions.
 - **Zero Dependencies, Zero Build Step** — Pure Manifest V3 HTML/CSS/JS that loads straight from source in Chrome, Edge, Brave, or Arc.
 
@@ -76,9 +76,9 @@ flowchart LR
     Feed["Grouped Live Feed & Controls"]
   end
 
-  Hooks -- "TYPING_EVENT & TYPING_STATE" --> Bridge
+  Hooks -- "TYPING_EVENT / TYPING_STATE / TYPING_SESSION_END" --> Bridge
   Bridge --> Toast
-  Bridge -- "LOG_TYPING_EVENT / RESOLVE_UID" --> Worker
+  Bridge -- "LOG_TYPING_EVENT / COMPLETE_TYPING_EVENT / RESOLVE_UID" --> Worker
   Store <-->|"chrome.storage.local"| UI
   UI -- "GET_STATUS / SET_MANUAL_TYPING" --> Bridge
   Bridge <--> Mirror
@@ -88,10 +88,10 @@ flowchart LR
 | File | Responsibility |
 |---|---|
 | `manifest.json` | Chrome Manifest V3 configuration; runs `injected.js` in `MAIN` world at `document_start` and `content.js` in `ISOLATED` world on `facebook.com`. |
-| `injected.js` | Hooks `WebSocket`, `SharedWorker`, `Worker`, and `MessagePort`; parses incoming typing frames; drives reactive mirrors and manual hold-typing pulses. |
-| `content.js` | Syncs storage settings into the page context, bridges runtime requests, and mounts the CSS-isolated Shadow DOM in-page toast. |
-| `background.js` | Serializes read-modify-write updates to `chrome.storage.local`, deduplicates bursts, flashes the toolbar badge, and resolves entity IDs and display names. |
-| `popup.html` / `popup.css` / `popup.js` | Minimalist zero-layout-shift interface with bilingual localization (`en` / `vi`), live search, per-contact actions, and connection diagnostics. |
+| `injected.js` | Hooks `WebSocket`, `SharedWorker`, `Worker`, and `MessagePort`; manages reactive incoming typing sessions, detects open page chats, and drives mirrors and manual hold-typing pulses. |
+| `content.js` | Syncs storage settings into the page context, bridges runtime requests, mounts the Shadow DOM in-page toast with live reply status, and synthesizes optional Web Audio chimes. |
+| `background.js` | Serializes storage updates, merges multi-tab sessions, records typing durations, flashes the toolbar badge, auto-resolves UIDs and profile names, and persists custom nicknames. |
+| `popup.html` / `popup.css` / `popup.js` | Minimalist zero-layout-shift bilingual (`en` / `vi`) interface with live search, contact pinning, inline nicknames, proactive hold-typing launcher, and JSON export. |
 
 ---
 
@@ -112,12 +112,13 @@ flowchart LR
 | Control | Action |
 |---|---|
 | **Auto-reply switch** | Enables or disables automatic typing mirroring for incoming 1-on-1 typing indicators. |
-| **Manage (Ignored list)** | View, remove, or pre-add contacts by Facebook UID or profile link whose typing should not trigger auto-reply. |
+| **Manage (Ignored list)** | View, remove, or pre-add contacts by Facebook UID, `@username`, or profile link whose typing should not trigger auto-reply. |
+| **Toolbar chat-bubble button** | Opens the **Hold Typing Launcher** to target any UID, username, or link—or pick open Facebook chats in one click. |
 | **Chat bubble icon** on a row | Starts or stops **Manual Hold Typing** for that person continuously until toggled off. |
 | **Slash-circle icon** on a row | Adds or removes that person from the auto-reply ignore list in one click. |
-| **`Get name` pill** | Resolves and caches a contact's Facebook display name when only their numeric UID is initially known. |
-| **Row click / chevron** | Expands up to the 10 most recent typing timestamps for that contact. |
-| **`⋯` Menu → Facebook toast** | Toggles the floating in-page Facebook alert and selects its screen corner (`Top left`, `Top right`, `Bottom left`, `Bottom right`). |
+| **Row click / chevron** | Expands quick actions (**`Open chat`**, inline **`Rename`** nickname, **`Pin`** to top) and up to 10 recent typing sessions with durations and reply badges. |
+| **`⋯` Menu → Toast & Typing sound** | Toggles the floating Facebook alert, picks its screen corner, and cycles **Typing sound** (`Off` / `All` / `Pinned`). |
+| **`⋯` Menu → Export history (.json)** | Exports per-contact summaries and all recorded typing sessions as a local JSON file. |
 
 > **Current Scope:** Designed specifically for 1-on-1 direct chats on `facebook.com`. Group chats and `messenger.com` are not supported yet.
 
