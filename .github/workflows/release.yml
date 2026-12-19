@@ -37,6 +37,9 @@ jobs:
           done
           node -e "JSON.parse(require('fs').readFileSync('manifest.json', 'utf8'))"
 
+      - name: Run tests
+        run: node --test
+
       - name: Build clean extension package
         env:
           RELEASE_TAG: ${{ steps.meta.outputs.tag }}

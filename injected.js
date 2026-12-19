@@ -27,6 +27,7 @@ window.__typingDetectorVersion = '1.4.0';
   const INCOMING_INACTIVITY_MS = 5500;
   const MIRROR_PULSE_INTERVAL_MS = 2200;
   const MIRROR_INACTIVITY_MS = 5000;
+  const RESOLVE_RETRY_MS = 60000;
 
   // Verbose console output is opt-in: __typingDetectorDebug(true)
   let debugEnabled = false;
@@ -46,6 +47,7 @@ window.__typingDetectorVersion = '1.4.0';
   const activeTypingMirrors = new Map();   // threadKey -> mirror state
   const manualTypingSessions = new Map();  // targetId -> manual session state
   const idResolutionMap = new Map();       // nonCanonicalId -> canonical UID
+  const resolveRequestedAt = new Map();    // nonCanonicalId -> last lookup request timestamp
   const recentContactUids = [];            // recently active E2EE contact UIDs
   const activeSockets = new Set();
   const activePorts = new Set();
@@ -73,6 +75,8 @@ window.__typingDetectorVersion = '1.4.0';
 
   // Listen for settings, status checks, and resolved UIDs from content script
   window.addEventListener('message', (event) => {
+    // Frames and openers from other origins can post here too
+    if (event.source !== window) return;
     const data = event.data;
     if (!data || data.source !== MSG_FROM_CONTENT) return;
 
@@ -108,7 +112,7 @@ window.__typingDetectorVersion = '1.4.0';
         if (isUserIgnored(canonical, rawId)) {
           stopTypingMirror(rawId, false);
           stopTypingMirror(canonical, false);
-        } else if (activeTypingMirrors.size > 0 && shouldAutoReply(false, canonical, rawId)) {
+        } else if (hasActiveMirrorFor(rawId, canonical) && shouldAutoReply(false, canonical, rawId)) {
           try {
             sendWorkerChatState(canonical, true);
             sendRawTypingPacket(canonical, false);
@@ -131,7 +135,11 @@ window.__typingDetectorVersion = '1.4.0';
     }
 
     // Request background profile fetch resolution for non-canonical IDs
-    postToContent({ type: 'RESOLVE_UID', id: cleanId });
+    const now = Date.now();
+    if (now - (resolveRequestedAt.get(cleanId) || 0) >= RESOLVE_RETRY_MS) {
+      resolveRequestedAt.set(cleanId, now);
+      postToContent({ type: 'RESOLVE_UID', id: cleanId });
+    }
     return cleanId;
   }
 
@@ -168,12 +176,6 @@ window.__typingDetectorVersion = '1.4.0';
       }
     } catch (e) {}
     return [...found];
-  }
-
-  /** Find canonical UID from open Messenger ChatTab DOM only when needed for E2EE mirror. */
-  function getOpenChatTabUid() {
-    const ids = getOpenChatIds();
-    return ids.length > 0 ? ids[0] : null;
   }
 
   function formatTimeString(ts) {
@@ -377,7 +379,7 @@ window.__typingDetectorVersion = '1.4.0';
   }
 
   /** Send Armadillo E2EE chat state over active SharedWorker MessagePort. */
-  function sendWorkerChatState(targetId, isTyping = true, allowFallback = true) {
+  function sendWorkerChatState(targetId, isTyping = true) {
     try {
       const raw = String(targetId || '').replace(/@msgr$/, '').trim();
       const myId = getCurrentUserId();
@@ -392,12 +394,6 @@ window.__typingDetectorVersion = '1.4.0';
         if (CANONICAL_UID_RE.test(mapped) && (!myId || mapped !== String(myId))) {
           targets.add(mapped);
         }
-      }
-
-      if (allowFallback && targets.size === 0 && !/^61\d{10,14}$/.test(raw)) {
-        const chatTabUid = getOpenChatTabUid();
-        if (chatTabUid) targets.add(chatTabUid);
-        if (recentContactUids.length > 0) targets.add(recentContactUids[0]);
       }
 
       if (targets.size === 0) {
@@ -795,8 +791,8 @@ window.__typingDetectorVersion = '1.4.0';
 
     const sendPulse = () => {
       debug(`manual typing pulse -> thread ${target}`);
-      sendWorkerChatState(target, true, false);
-      sendRawTypingPacket(target, false, false);
+      sendWorkerChatState(target, true);
+      sendRawTypingPacket(target, false);
     };
 
     sendPulse();
@@ -828,7 +824,7 @@ window.__typingDetectorVersion = '1.4.0';
       stopped = true;
       debug(`manual typing stopped for thread ${session.threadId}`);
       if (!hasActiveMirrorFor(session.threadId, session.rawId)) {
-        sendWorkerChatState(session.threadId, false, false);
+        sendWorkerChatState(session.threadId, false);
       }
     }
     return stopped;
@@ -853,7 +849,7 @@ window.__typingDetectorVersion = '1.4.0';
   }
 
   /** Send raw DGW binary typing packet to legacy LightSpeed WebSockets. */
-  function sendRawTypingPacket(threadId, isGroup = false, includeUrlTarget = true) {
+  function sendRawTypingPacket(threadId, isGroup = false) {
     try {
       const raw = String(threadId).replace(/@msgr$/, '').trim();
       const targets = new Set([raw]);
@@ -867,15 +863,6 @@ window.__typingDetectorVersion = '1.4.0';
         if (canonicalId === raw || capturedId === raw) {
           targets.add(capturedId);
           targets.add(canonicalId);
-        }
-      }
-
-      if (includeUrlTarget) {
-        const urlMatch = window.location.pathname.match(THREAD_ID_URL_RE);
-        if (urlMatch && urlMatch[1]) {
-          targets.add(urlMatch[1]);
-          const canonicalFromUrl = resolveThreadId(urlMatch[1]);
-          if (canonicalFromUrl) targets.add(canonicalFromUrl);
         }
       }
 
@@ -1081,12 +1068,7 @@ window.__typingDetectorVersion = '1.4.0';
    * Returns null when the event is self-typing or cannot be resolved.
    */
   function resolveDgwTypingTarget(dgw) {
-    let isGroup = false;
     const myId = getCurrentUserId();
-
-    if (window.location.pathname.includes('/group/') || window.location.pathname.includes('/groups/')) {
-      isGroup = true;
-    }
 
     const idA = String(dgw.idA || '').trim();
     const idB = String(dgw.idB || '').trim();
@@ -1121,7 +1103,7 @@ window.__typingDetectorVersion = '1.4.0';
 
     if (myId && String(senderId) === String(myId)) return null;
 
-    return { senderId, threadId, isGroup };
+    return { senderId, threadId };
   }
 
   /** Inspect string and string tokens for typing indicators. */
@@ -1144,9 +1126,9 @@ window.__typingDetectorVersion = '1.4.0';
 
       if (dgw.isTyping) {
         debug(`DGW updateTypingIndicator [${sourceTag}]: Sender=${target.senderId}, Thread=${target.threadId}`);
-        handleIncomingTypingStart(target.senderId, target.threadId, target.isGroup);
+        handleIncomingTypingStart(target.senderId, target.threadId);
       } else {
-        handleIncomingTypingStop(target.senderId, target.threadId, target.isGroup);
+        handleIncomingTypingStop(target.senderId, target.threadId);
       }
       return;
     }

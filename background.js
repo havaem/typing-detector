@@ -6,7 +6,7 @@
 const MAX_LOGS = 200;
 const SESSION_MERGE_GAP_MS = 1800;
 const MAX_ACTIVE_AGE_MS = 45000;
-const NAME_RETRY_BACKOFF_MS = 15 * 60 * 1000;
+const LOOKUP_RETRY_BACKOFF_MS = 15 * 60 * 1000;
 const BADGE_MS = 4000;
 const BADGE_COLOR = '#0084FF'; // Messenger blue
 
@@ -37,11 +37,19 @@ const DEFAULT_SETTINGS = {
 
 const uidResolutionCache = new Map();
 const nameResolutionCache = new Map();
-const failedNameFetchAt = new Map();
 const pendingResolutions = new Map(); // id -> in-flight promise
 const pendingNameFetches = new Map(); // id -> in-flight promise
 let badgeTimer = null;
 let storageQueue = Promise.resolve(); // serialises read-modify-write on storage
+
+// Kept in session storage because the worker is often restarted within the backoff window
+const markLookupFailed = (kind, id) => chrome.storage.session.set({ [`${kind}:${id}`]: Date.now() });
+
+async function hasRecentLookupFailure(kind, id) {
+  const key = `${kind}:${id}`;
+  const data = await chrome.storage.session.get(key);
+  return Date.now() - (data[key] || 0) < LOOKUP_RETRY_BACKOFF_MS;
+}
 
 const isCanonicalUid = (id) => CANONICAL_UID_RE.test(String(id));
 
@@ -246,16 +254,20 @@ async function resolveCanonicalUid(id) {
 
   // Share one fetch between concurrent requests for the same id
   if (!pendingResolutions.has(strId)) {
-    const task = fetchCanonicalUidAndName(strId)
-      .then(async ({ canonicalId, name }) => {
+    const task = hasRecentLookupFailure('uid', strId)
+      .then(async (failedRecently) => {
+        if (failedRecently) return strId;
+        const { canonicalId, name } = await fetchCanonicalUidAndName(strId);
         if (canonicalId) uidResolutionCache.set(strId, canonicalId);
+        else await markLookupFailed('uid', strId);
         if (name) {
           await saveSenderName([strId, canonicalId], name);
         }
         return canonicalId || strId;
       })
-      .catch((err) => {
+      .catch(async (err) => {
         console.warn(`[TypingDetector SW] Error resolving UID for ${strId}`, err);
+        await markLookupFailed('uid', strId);
         return strId;
       })
       .finally(() => pendingResolutions.delete(strId));
@@ -270,7 +282,6 @@ async function saveSenderName(ids, name) {
 
   for (const id of validIds) {
     nameResolutionCache.set(id, name);
-    failedNameFetchAt.delete(id);
   }
 
   await updateStorage(({ logs, knownNames, customNames }) => {
@@ -346,8 +357,7 @@ async function resolveProfileName(id, options = {}) {
     if (isValidDisplayName(strId, cached)) {
       return { success: true, id: strId, name: cached };
     }
-    const lastFailed = failedNameFetchAt.get(strId) || 0;
-    if (Date.now() - lastFailed < NAME_RETRY_BACKOFF_MS) {
+    if (await hasRecentLookupFailure('name', strId)) {
       return { success: false, id: strId, name: null };
     }
   }
@@ -364,13 +374,13 @@ async function resolveProfileName(id, options = {}) {
           await saveSenderName([strId, resolvedId], name);
           return { success: true, id: resolvedId, name };
         }
-        failedNameFetchAt.set(strId, Date.now());
-        failedNameFetchAt.set(resolvedId, Date.now());
+        await markLookupFailed('name', strId);
+        await markLookupFailed('name', resolvedId);
         return { success: false, id: resolvedId, name: null };
       })
-      .catch((err) => {
+      .catch(async (err) => {
         console.warn(`[TypingDetector SW] Error fetching name for ${strId}`, err);
-        failedNameFetchAt.set(strId, Date.now());
+        await markLookupFailed('name', strId);
         return { success: false, id: strId, name: null };
       })
       .finally(() => pendingNameFetches.delete(strId));
