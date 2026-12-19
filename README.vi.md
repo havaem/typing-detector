@@ -24,8 +24,8 @@
 ## Demo trực quan
 
 <div align="center">
-  <img src="docs/demo.gif" alt="Demo tương tác 5 cảnh các tính năng v1.4 của Typing Detector" width="100%" />
-  <p><sub>Minh họa đầy đủ 5 cảnh: phát hiện phiên gõ &amp; toast tự phản hồi → mở ngăn chi tiết xem thời lượng &amp; ghim liên hệ → bộ khởi chạy giữ gõ chủ động từ đoạn chat đang mở → đặt biệt danh trực tiếp → bật âm báo Web Audio, đổi 4 góc toast &amp; xuất JSON (<a href="docs/demo.mp4">xem bản MP4</a>)</sub></p>
+  <img src="docs/demo.gif" alt="Demo tương tác 5 cảnh các tính năng v1.5 của Typing Detector" width="100%" />
+  <p><sub>Minh họa đầy đủ 5 cảnh: phát hiện phiên gõ &amp; toast tự phản hồi → mở ngăn chi tiết xem thời lượng, ghim, bỏ qua &amp; xóa → bộ khởi chạy giữ gõ chủ động từ đoạn chat đang mở → đặt biệt danh trực tiếp → chọn âm báo, đổi 4 góc toast &amp; dark mode tự động (<a href="docs/demo.mp4">xem bản MP4</a>)</sub></p>
 </div>
 
 ---
@@ -46,8 +46,8 @@
 ## Hình ảnh giao diện
 
 <div align="center">
-  <img src="docs/preview-popup.png" alt="Giao diện popup v1.4: danh sách ghim & thời lượng, bộ khởi chạy giữ gõ chủ động và menu tùy chọn" width="100%" />
-  <p><sub>Trái: đếm giây trực tiếp, ngăn ghim kèm thời lượng &amp; biệt danh · Giữa: bộ khởi chạy giữ gõ chủ động kèm đoạn chat đang mở · Phải: chế độ âm báo, chọn 4 góc toast &amp; xuất lịch sử JSON</sub></p>
+  <img src="docs/preview-popup.png" alt="Giao diện popup v1.5: danh sách ghim & thời lượng, bộ khởi chạy giữ gõ chủ động và menu tùy chọn ở dark mode" width="100%" />
+  <p><sub>Trái: đếm giây trực tiếp, ngăn ghim kèm thời lượng &amp; biệt danh · Giữa: bộ khởi chạy giữ gõ chủ động kèm đoạn chat đang mở · Phải: dark mode, chọn âm báo, chọn 4 góc toast &amp; xuất lịch sử JSON</sub></p>
   <br />
   <img src="docs/preview-toast.png" alt="Thẻ thông báo nổi Shadow DOM ngay trên Facebook kèm trạng thái phản hồi" width="100%" />
   <p><sub>Thẻ thông báo nổi cô lập Shadow DOM trên Facebook hiển thị trực tiếp trạng thái đang phản hồi, biệt danh tùy chỉnh và âm báo Web Audio</sub></p>

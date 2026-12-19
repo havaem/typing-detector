@@ -24,8 +24,8 @@
 ## Live Demo
 
 <div align="center">
-  <img src="docs/demo.gif" alt="Typing Detector v1.4 interactive feature walkthrough" width="100%" />
-  <p><sub>5-scene walkthrough: live session &amp; auto-reply toast → expandable drawer, durations &amp; pinning → proactive Hold Typing launcher &amp; open chats → inline custom nickname → Web Audio sound chime, 4-corner toast &amp; JSON export (<a href="docs/demo.mp4">watch MP4</a>)</sub></p>
+  <img src="docs/demo.gif" alt="Typing Detector v1.5 interactive feature walkthrough" width="100%" />
+  <p><sub>5-scene walkthrough: live session &amp; auto-reply toast → expandable drawer with durations, pin, ignore &amp; remove → proactive Hold Typing launcher &amp; open chats → inline custom nickname → sound picker, 4-corner toast &amp; automatic dark mode (<a href="docs/demo.mp4">watch MP4</a>)</sub></p>
 </div>
 
 ---
@@ -46,8 +46,8 @@
 ## Interface Snapshots
 
 <div align="center">
-  <img src="docs/preview-popup.png" alt="Popup views: live feed with pinned drawer, proactive Hold Typing launcher, and options menu" width="100%" />
-  <p><sub>Left: live timer, pinned drawer with durations &amp; nickname · Center: proactive Hold Typing launcher with open Facebook chats · Right: Web Audio chime mode, 4-corner toast picker &amp; JSON export</sub></p>
+  <img src="docs/preview-popup.png" alt="Popup views: live feed with pinned drawer, proactive Hold Typing launcher, and options menu in dark mode" width="100%" />
+  <p><sub>Left: live timer, pinned drawer with durations &amp; nickname · Center: proactive Hold Typing launcher with open Facebook chats · Right: dark mode, typing sound picker, 4-corner toast picker &amp; JSON export</sub></p>
   <br />
   <img src="docs/preview-toast.png" alt="Floating Shadow DOM typing alerts on Facebook with live auto-reply indicator" width="100%" />
   <p><sub>CSS-isolated Shadow DOM toasts inside Facebook showing live auto-reply status, custom nicknames, and optional Web Audio chime alerts</sub></p>
