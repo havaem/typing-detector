@@ -6,7 +6,7 @@
 
 **Phát hiện phiên gõ thời gian thực, đo thời lượng gõ chính xác, bộ khởi chạy giữ gõ chủ động cho bất kỳ ai, ghim liên hệ, đặt biệt danh và thông báo nổi kèm âm báo ngay trên Facebook.**
 
-[![Phiên bản](https://img.shields.io/badge/Phiên%20bản-v1.4.0-1A6BFF?style=flat-square)](https://github.com/havaem/typing-detector/releases)
+[![Phiên bản](https://img.shields.io/badge/Phiên%20bản-v1.5.0-1A6BFF?style=flat-square)](https://github.com/havaem/typing-detector/releases)
 [![Manifest V3](https://img.shields.io/badge/Chrome-Manifest%20V3-0F172A?style=flat-square&logo=googlechrome&logoColor=white)](#cài-đặt)
 [![Pure JavaScript](https://img.shields.io/badge/Vanilla%20JS-Zero%20Dependencies-F59E0B?style=flat-square&logo=javascript&logoColor=white)](#kiến-trúc-hoạt-động)
 [![Privacy](https://img.shields.io/badge/Quyền%20riêng%20tư-100%25%20Cục%20bộ-16A34A?style=flat-square)](#quyền-riêng-tư--bảo-mật)

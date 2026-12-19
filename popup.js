@@ -1487,7 +1487,7 @@ function exportHistoryJson() {
   const allGroups = getGroups(true);
   const payload = {
     exportedAt: new Date().toISOString(),
-    version: chrome.runtime?.getManifest?.()?.version || '1.4.0',
+    version: chrome.runtime?.getManifest?.()?.version || '1.5.0',
     totalEvents: logs.length,
     totalContacts: allGroups.length,
     contacts: allGroups.map((g) => ({

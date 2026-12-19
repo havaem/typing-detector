@@ -6,7 +6,7 @@
 
 **Real-time typing session detection, exact typing durations, proactive hold-typing launcher, contact pinning, custom nicknames, and in-page Facebook alerts with optional Web Audio chimes.**
 
-[![Release](https://img.shields.io/badge/Version-v1.4.0-1A6BFF?style=flat-square)](https://github.com/havaem/typing-detector/releases)
+[![Release](https://img.shields.io/badge/Version-v1.5.0-1A6BFF?style=flat-square)](https://github.com/havaem/typing-detector/releases)
 [![Manifest V3](https://img.shields.io/badge/Chrome-Manifest%20V3-0F172A?style=flat-square&logo=googlechrome&logoColor=white)](#installation)
 [![Pure JavaScript](https://img.shields.io/badge/Vanilla%20JS-Zero%20Dependencies-F59E0B?style=flat-square&logo=javascript&logoColor=white)](#architecture)
 [![Privacy](https://img.shields.io/badge/Privacy-100%25%20Local-16A34A?style=flat-square)](#privacy--security)
