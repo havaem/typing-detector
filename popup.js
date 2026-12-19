@@ -20,7 +20,6 @@ const I18N = {
     btnMore: 'Tùy chọn khác',
     btnManualLauncher: 'Gửi đang gõ chủ động',
     menuLang: 'Ngôn ngữ: Tiếng Việt',
-    menuIgnored: 'Danh sách bỏ qua',
     menuInPageToastOn: 'Thông báo Facebook: Bật',
     menuInPageToastOff: 'Thông báo Facebook: Tắt',
     toastPosLabel: 'Vị trí thông báo',
@@ -29,9 +28,10 @@ const I18N = {
     posBottomLeft: 'Dưới trái',
     posBottomRight: 'Dưới phải',
     toastPosSaved: 'Vị trí thông báo',
-    menuSoundOff: 'Âm báo đang gõ: Tắt',
-    menuSoundAll: 'Âm báo đang gõ: Tất cả',
-    menuSoundPinned: 'Âm báo đang gõ: Đã ghim',
+    soundLabel: 'Âm báo đang gõ',
+    soundOff: 'Tắt',
+    soundAll: 'Tất cả',
+    soundPinned: 'Đã ghim',
     menuConsoleLogOn: 'Log console: Bật',
     menuConsoleLogOff: 'Log console: Tắt',
     menuExport: 'Xuất lịch sử (.json)',
@@ -54,6 +54,9 @@ const I18N = {
     manualEmpty: 'Chưa gửi đang gõ chủ động cho ai.',
     btnIgnore: 'Bỏ qua phản hồi gõ',
     btnUnignore: 'Bật lại phản hồi gõ',
+    btnIgnoreShort: 'Bỏ qua',
+    btnIgnoredShort: 'Đang bỏ qua',
+    btnDelete: 'Xóa',
     ignoredBadge: 'Bỏ qua',
     ignoredModalTitle: 'Danh sách bỏ qua',
     ignoredModalDesc: 'Vẫn theo dõi đang gõ nhưng không tự động phản hồi những người này.',
@@ -80,6 +83,9 @@ const I18N = {
     fetchingName: 'Đang lấy...',
     emptyTitle: 'Chưa có hoạt động gõ',
     emptyDesc: 'Mở Facebook để theo dõi người đang gõ theo thời gian thực.',
+    noResultsTitle: 'Không tìm thấy ai',
+    noResultsDesc: 'Thử tên, biệt danh hoặc ID khác.',
+    btnClearSearch: 'Xóa tìm kiếm',
     modalTitle: 'Xóa lịch sử?',
     modalDesc: 'Toàn bộ danh sách hoạt động đang gõ sẽ bị xóa vĩnh viễn.',
     btnCancel: 'Hủy',
@@ -127,7 +133,6 @@ const I18N = {
     btnMore: 'More options',
     btnManualLauncher: 'Hold typing indicator',
     menuLang: 'Language: English',
-    menuIgnored: 'Ignored list',
     menuInPageToastOn: 'Facebook toast: On',
     menuInPageToastOff: 'Facebook toast: Off',
     toastPosLabel: 'Toast position',
@@ -136,9 +141,10 @@ const I18N = {
     posBottomLeft: 'Bottom left',
     posBottomRight: 'Bottom right',
     toastPosSaved: 'Toast position',
-    menuSoundOff: 'Typing sound: Off',
-    menuSoundAll: 'Typing sound: All',
-    menuSoundPinned: 'Typing sound: Pinned',
+    soundLabel: 'Typing sound',
+    soundOff: 'Off',
+    soundAll: 'All',
+    soundPinned: 'Pinned',
     menuConsoleLogOn: 'Console log: On',
     menuConsoleLogOff: 'Console log: Off',
     menuExport: 'Export history (.json)',
@@ -161,6 +167,9 @@ const I18N = {
     manualEmpty: 'No active hold-typing sessions.',
     btnIgnore: 'Ignore auto-reply',
     btnUnignore: 'Re-enable auto-reply',
+    btnIgnoreShort: 'Ignore',
+    btnIgnoredShort: 'Ignored',
+    btnDelete: 'Remove',
     ignoredBadge: 'Ignored',
     ignoredModalTitle: 'Ignored list',
     ignoredModalDesc: 'Still detects typing, but will not auto-reply to these people.',
@@ -187,6 +196,9 @@ const I18N = {
     fetchingName: 'Fetching...',
     emptyTitle: 'No typing activity yet',
     emptyDesc: 'Open Facebook to see real-time typing indicators in action.',
+    noResultsTitle: 'No matches',
+    noResultsDesc: 'Try another name, nickname, or ID.',
+    btnClearSearch: 'Clear search',
     modalTitle: 'Clear history?',
     modalDesc: 'All detected typing activity records will be permanently removed.',
     btnCancel: 'Cancel',
@@ -233,17 +245,22 @@ const MAX_DETAIL_ROWS = 10;
 const FACEBOOK_TAB_PATTERNS = ['https://facebook.com/*', 'https://*.facebook.com/*'];
 const FACEBOOK_URL = 'https://www.facebook.com';
 const BOGUS_NAME_RE = /^(?:create story|tạo tin|messenger user|stories|reels)$/i;
-const SOUND_MODES = ['off', 'all', 'pinned'];
+const SOUND_MODES = [
+  ['off', 'btn-sound-off', 'toastSoundOff'],
+  ['all', 'btn-sound-all', 'toastSoundAll'],
+  ['pinned', 'btn-sound-pinned', 'toastSoundPinned']
+];
 
 const SVG = {
   chevron: '<svg class="chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>',
   person: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>',
-  manualTyping: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path><circle cx="9" cy="10" r="0.8" fill="currentColor"></circle><circle cx="12" cy="10" r="0.8" fill="currentColor"></circle><circle cx="15" cy="10" r="0.8" fill="currentColor"></circle></svg>',
-  ignore: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line></svg>',
+  manualTyping: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path><circle cx="9" cy="10" r="0.8" fill="currentColor"></circle><circle cx="12" cy="10" r="0.8" fill="currentColor"></circle><circle cx="15" cy="10" r="0.8" fill="currentColor"></circle></svg>',
+  ignore: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line></svg>',
   fetchName: '<svg class="fetch-icon" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>',
   chat: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>',
   edit: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>',
   pin: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="17" x2="12" y2="22"></line><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"></path></svg>',
+  trash: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>',
   external: (size, width) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>`,
   emptyChat: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path><circle cx="9" cy="10" r="1"></circle><circle cx="12" cy="10" r="1"></circle><circle cx="15" cy="10" r="1"></circle></svg>'
 };
@@ -289,6 +306,7 @@ const fetchingNames = new Set(); // senderIds with active name lookups
 let activeManualTyping = new Set(); // senderIds currently holding manual typing
 let liveTypingMap = new Map(); // senderId -> { startedAt, mirrored }
 let toastTimer = null;
+let modalOpener = null;
 
 const $ = (id) => document.getElementById(id);
 
@@ -306,14 +324,11 @@ const dom = {
   btnMore: $('btn-more'),
   moreMenu: $('more-menu'),
   menuLang: $('menu-lang'),
-  menuIgnored: $('menu-ignored'),
-  textMenuIgnored: $('text-menu-ignored'),
   menuInPageToast: $('menu-inpage-toast'),
   textMenuInPageToast: $('text-menu-inpage-toast'),
   toastPosPicker: $('toast-pos-picker'),
   posButtons: TOAST_POSITIONS.map(([pos, id, labelKey]) => ({ pos, el: $(id), labelKey })),
-  menuSoundAlert: $('menu-sound-alert'),
-  textMenuSoundAlert: $('text-menu-sound-alert'),
+  soundButtons: SOUND_MODES.map(([mode, id, toastKey]) => ({ mode, el: $(id), toastKey })),
   menuConsoleLog: $('menu-console-log'),
   textMenuConsoleLog: $('text-menu-console-log'),
   menuExport: $('menu-export'),
@@ -355,6 +370,10 @@ const TEXT_BINDINGS = [
   ['btn-pos-top-right', 'posTopRight'],
   ['btn-pos-bottom-left', 'posBottomLeft'],
   ['btn-pos-bottom-right', 'posBottomRight'],
+  ['text-sound-label', 'soundLabel'],
+  ['btn-sound-off', 'soundOff'],
+  ['btn-sound-all', 'soundAll'],
+  ['btn-sound-pinned', 'soundPinned'],
   ['text-menu-export', 'menuExport'],
   ['text-menu-clear', 'menuClear'],
   ['modal-confirm-title', 'modalTitle'],
@@ -468,7 +487,7 @@ function getRelativeTime(timestamp) {
   if (mins < 60) return `${mins}${t.minsAgo}`;
   const hours = Math.floor(mins / 60);
   if (hours < 24) return `${hours}${t.hoursAgo}`;
-  return new Date(timestamp).toLocaleDateString();
+  return new Date(timestamp).toLocaleDateString(dateLocale());
 }
 
 function getPinnedIds() {
@@ -507,6 +526,11 @@ function matchesSearchQuery(senderId, displayName, query) {
   const originalName = savedNames[senderId];
   if (originalName && String(originalName).toLowerCase().includes(query)) return true;
   return false;
+}
+
+/** Keep the browser's regional format when it matches the chosen language. */
+function dateLocale() {
+  return navigator.language.startsWith(currentLang) ? undefined : currentLang;
 }
 
 /** Collapse log entries into one group per sender, pinned and most recent first. */
@@ -563,8 +587,8 @@ function getGroups(ignoreFilter = false) {
 
 function formatClock(timestamp) {
   const d = new Date(timestamp);
-  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString()} ${time}`;
+  const time = d.toLocaleTimeString(dateLocale(), { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString(dateLocale())} ${time}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -656,6 +680,7 @@ function applyLanguage(lang) {
 
   for (const [id, key] of TEXT_BINDINGS) $(id).textContent = t[key];
   dom.inputSearch.placeholder = t.searchPlaceholder;
+  dom.btnClearSearch.setAttribute('aria-label', t.btnClearSearch);
   dom.btnMore.setAttribute('aria-label', t.btnMore);
   dom.btnManualLauncher.setAttribute('aria-label', t.btnManualLauncher);
   dom.btnManualLauncher.title = t.btnManualLauncher;
@@ -695,8 +720,8 @@ function createEmptyState() {
     <h3 class="empty-title"></h3>
     <p class="empty-desc"></p>
   `;
-  el.querySelector('.empty-title').textContent = t.emptyTitle;
-  el.querySelector('.empty-desc').textContent = t.emptyDesc;
+  el.querySelector('.empty-title').textContent = searchQuery.trim() ? t.noResultsTitle : t.emptyTitle;
+  el.querySelector('.empty-desc').textContent = searchQuery.trim() ? t.noResultsDesc : t.emptyDesc;
   return el;
 }
 
@@ -724,11 +749,13 @@ function createGroupRow(group) {
 
   const wrap = document.createElement('div');
   wrap.className = 'feed-group';
+  wrap.dataset.senderId = senderId;
 
   const row = document.createElement('div');
   row.className = 'feed-row is-expandable';
   row.setAttribute('role', 'button');
   row.tabIndex = 0;
+  row.dataset.focusKey = 'row';
   row.setAttribute('aria-expanded', String(isOpen));
   row.appendChild(createAvatar(senderId, displayName));
 
@@ -832,6 +859,7 @@ function createGroupRow(group) {
 
   const manualBtn = document.createElement('button');
   manualBtn.type = 'button';
+  manualBtn.dataset.focusKey = 'manual';
   manualBtn.className = `feed-manual-btn${isManual ? ' is-active' : ''}`;
   manualBtn.title = isManual ? t.btnManualTypingStop : t.btnManualTypingStart;
   manualBtn.setAttribute('aria-label', isManual ? t.btnManualTypingStop : t.btnManualTypingStart);
@@ -842,30 +870,6 @@ function createGroupRow(group) {
     toggleManualTyping(senderId);
   });
   actions.appendChild(manualBtn);
-
-  const ignoreBtn = document.createElement('button');
-  ignoreBtn.type = 'button';
-  ignoreBtn.className = `feed-ignore-btn${ignored ? ' is-ignored' : ''}`;
-  ignoreBtn.title = ignored ? t.btnUnignore : t.btnIgnore;
-  ignoreBtn.setAttribute('aria-label', ignored ? t.btnUnignore : t.btnIgnore);
-  ignoreBtn.setAttribute('aria-pressed', String(ignored));
-  ignoreBtn.innerHTML = SVG.ignore;
-  ignoreBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    toggleIgnoreSender(senderId);
-  });
-  actions.appendChild(ignoreBtn);
-
-  const delBtn = document.createElement('button');
-  delBtn.type = 'button';
-  delBtn.className = 'feed-del-btn';
-  delBtn.setAttribute('aria-label', t.toastLogDeleted);
-  delBtn.innerHTML = '&times;';
-  delBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    deleteSender(senderId);
-  });
-  actions.appendChild(delBtn);
 
   const chevronSlot = document.createElement('span');
   chevronSlot.className = 'feed-chevron-slot';
@@ -916,6 +920,7 @@ function createGroupRow(group) {
 
     const renameBtn = document.createElement('button');
     renameBtn.type = 'button';
+    renameBtn.dataset.focusKey = 'rename';
     renameBtn.className = `drawer-action-btn${editingNameId === senderId ? ' is-active' : ''}`;
     renameBtn.innerHTML = `${SVG.edit}<span></span>`;
     renameBtn.querySelector('span').textContent = t.btnRename;
@@ -940,12 +945,32 @@ function createGroupRow(group) {
 
     const pinBtn = document.createElement('button');
     pinBtn.type = 'button';
+    pinBtn.dataset.focusKey = 'pin';
     pinBtn.className = `drawer-action-btn${pinned ? ' is-active' : ''}`;
     pinBtn.setAttribute('aria-pressed', String(pinned));
     pinBtn.innerHTML = `${SVG.pin}<span></span>`;
     pinBtn.querySelector('span').textContent = pinned ? t.btnPinned : t.btnPin;
     pinBtn.addEventListener('click', () => togglePinSender(senderId));
     drawerActions.appendChild(pinBtn);
+
+    const ignoreBtn = document.createElement('button');
+    ignoreBtn.type = 'button';
+    ignoreBtn.dataset.focusKey = 'ignore';
+    ignoreBtn.className = `drawer-action-btn${ignored ? ' is-active' : ''}`;
+    ignoreBtn.title = ignored ? t.btnUnignore : t.btnIgnore;
+    ignoreBtn.setAttribute('aria-pressed', String(ignored));
+    ignoreBtn.innerHTML = `${SVG.ignore}<span></span>`;
+    ignoreBtn.querySelector('span').textContent = ignored ? t.btnIgnoredShort : t.btnIgnoreShort;
+    ignoreBtn.addEventListener('click', () => toggleIgnoreSender(senderId));
+    drawerActions.appendChild(ignoreBtn);
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'drawer-action-btn is-danger';
+    delBtn.innerHTML = `${SVG.trash}<span></span>`;
+    delBtn.querySelector('span').textContent = t.btnDelete;
+    delBtn.addEventListener('click', () => deleteSender(senderId));
+    drawerActions.appendChild(delBtn);
 
     drawer.appendChild(drawerActions);
 
@@ -1090,7 +1115,16 @@ function renderFeed() {
     for (const group of groups) fragment.appendChild(createGroupRow(group));
   }
 
+  const focused = dom.feedContainer.contains(document.activeElement) ? document.activeElement : null;
+  const focusedSender = focused?.closest('.feed-group')?.dataset.senderId;
+  const focusKey = focused?.dataset.focusKey;
+
   dom.feedContainer.replaceChildren(fragment);
+
+  // Re-rendering replaces every row, so put keyboard focus back where it was
+  const group = [...dom.feedContainer.children].find((el) => focusedSender && el.dataset.senderId === focusedSender);
+  const target = group && (group.querySelector(`[data-focus-key="${focusKey}"]`) || group.querySelector('.feed-row'));
+  target?.focus({ preventScroll: true });
 }
 
 // ---------------------------------------------------------------------------
@@ -1715,13 +1749,23 @@ function toggleMoreMenu(open) {
   dom.moreMenu.setAttribute('aria-hidden', String(!isMenuOpen));
 }
 
+/** Show or hide a dialog, keeping keyboard focus inside it and returning it on close. */
+function setModalOpen(modal, show) {
+  if (show) modalOpener = document.activeElement;
+  modal.style.display = show ? 'flex' : 'none';
+  for (const el of modal.parentElement.children) {
+    if (!el.classList.contains('modal-overlay') && el !== dom.toast) el.inert = show;
+  }
+  if (!show) modalOpener?.focus();
+}
+
 function toggleConfirmModal(show) {
-  dom.modalConfirm.style.display = show ? 'flex' : 'none';
+  setModalOpen(dom.modalConfirm, show);
   if (show) dom.btnModalCancel.focus();
 }
 
 function toggleIgnoredModal(show) {
-  dom.modalIgnored.style.display = show ? 'flex' : 'none';
+  setModalOpen(dom.modalIgnored, show);
   if (show) {
     renderIgnoredList();
     dom.inputIgnoreId.focus();
@@ -1729,7 +1773,7 @@ function toggleIgnoredModal(show) {
 }
 
 function toggleManualModal(show) {
-  dom.modalManual.style.display = show ? 'flex' : 'none';
+  setModalOpen(dom.modalManual, show);
   if (show) {
     ensureNamesForIds([...activeManualTyping, ...(connection.openChatIds || [])]);
     renderManualModal();
@@ -1739,7 +1783,7 @@ function toggleManualModal(show) {
 }
 
 function getSoundMode() {
-  return SOUND_MODES.includes(settings.soundAlertMode) ? settings.soundAlertMode : 'off';
+  return SOUND_MODES.some(([mode]) => mode === settings.soundAlertMode) ? settings.soundAlertMode : 'off';
 }
 
 function syncSettingsToUi() {
@@ -1766,18 +1810,13 @@ function syncSettingsToUi() {
     btn.el.setAttribute('aria-pressed', String(isActive));
     btn.el.disabled = !toastEnabled;
   }
-  if (dom.textMenuSoundAlert) {
-    dom.textMenuSoundAlert.textContent = soundMode === 'all'
-      ? t.menuSoundAll
-      : soundMode === 'pinned'
-        ? t.menuSoundPinned
-        : t.menuSoundOff;
+  for (const btn of dom.soundButtons) {
+    const isActive = btn.mode === soundMode;
+    btn.el.classList.toggle('is-active', isActive);
+    btn.el.setAttribute('aria-pressed', String(isActive));
   }
   if (dom.textMenuConsoleLog) {
     dom.textMenuConsoleLog.textContent = settings.consoleLogEnabled ? t.menuConsoleLogOn : t.menuConsoleLogOff;
-  }
-  if (dom.textMenuIgnored) {
-    dom.textMenuIgnored.textContent = ignoredCount > 0 ? `${t.menuIgnored} (${ignoredCount})` : t.menuIgnored;
   }
   if (dom.textIgnoredSummary) {
     dom.textIgnoredSummary.textContent = ignoredCount === 0
@@ -1834,11 +1873,6 @@ function setupEvents() {
     });
   });
 
-  dom.menuIgnored.addEventListener('click', () => {
-    toggleMoreMenu(false);
-    toggleIgnoredModal(true);
-  });
-
   dom.menuInPageToast.addEventListener('click', () => {
     toggleMoreMenu(false);
     const nextEnabled = settings.inPageToastEnabled === false;
@@ -1862,23 +1896,16 @@ function setupEvents() {
     });
   }
 
-  dom.menuSoundAlert.addEventListener('click', () => {
-    const current = getSoundMode();
-    const nextMode = SOUND_MODES[(SOUND_MODES.indexOf(current) + 1) % SOUND_MODES.length];
-    settings = { ...settings, soundAlertMode: nextMode };
-    chrome.storage.local.set({ settings }, () => {
-      syncSettingsToUi();
-      const t = strings();
-      if (nextMode !== 'off') playPreviewChime();
-      showToast(
-        nextMode === 'all'
-          ? t.toastSoundAll
-          : nextMode === 'pinned'
-            ? t.toastSoundPinned
-            : t.toastSoundOff
-      );
+  for (const btn of dom.soundButtons) {
+    btn.el.addEventListener('click', () => {
+      settings = { ...settings, soundAlertMode: btn.mode };
+      chrome.storage.local.set({ settings }, () => {
+        syncSettingsToUi();
+        if (btn.mode !== 'off') playPreviewChime();
+        showToast(strings()[btn.toastKey]);
+      });
     });
-  });
+  }
 
   dom.menuConsoleLog.addEventListener('click', () => {
     toggleMoreMenu(false);
@@ -1896,6 +1923,7 @@ function setupEvents() {
 
   dom.menuClear.addEventListener('click', () => {
     toggleMoreMenu(false);
+    dom.btnMore.focus();
     toggleConfirmModal(true);
   });
 

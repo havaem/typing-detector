@@ -118,9 +118,9 @@ flowchart LR
 | **Manage (Ignored list)** | View, remove, or pre-add contacts by Facebook UID, `@username`, or link whose typing should not trigger auto-reply. |
 | **Toolbar chat-bubble button** | Opens the **Hold Typing Launcher** to target any UID, username, or link—or toggle currently open Facebook chats in one click. |
 | **Chat bubble icon** on a row | Starts or stops **Manual Hold Typing** continuously for that contact. |
-| **Slash-circle icon** on a row | Adds or removes that contact from the auto-reply ignore list in one click. |
-| **Click any row / chevron** | Expands quick actions (**`Open chat`**, inline **`Rename`** nickname, **`Pin`** to top) and up to 10 recent sessions with durations and `Replied` badges. |
-| **`⋯` Menu → Toast & Sound** | Toggles the floating Facebook alert, picks its corner (`Top left`, `Top right`, `Bottom left`, `Bottom right`), and cycles **Typing sound** (`Off` / `All` / `Pinned`). |
+| **`Ignore`** in an expanded row | Adds or removes that contact from the auto-reply ignore list. |
+| **Click any row / chevron** | Expands quick actions (**`Open chat`**, inline **`Rename`** nickname, **`Pin`** to top, **`Ignore`**, **`Remove`**) and up to 10 recent sessions with durations and `Replied` badges. |
+| **`⋯` Menu → Toast & Sound** | Toggles the floating Facebook alert, picks its corner (`Top left`, `Top right`, `Bottom left`, `Bottom right`), and sets **Typing sound** (`Off` / `All` / `Pinned`). |
 | **`⋯` Menu → Export history** | Downloads a local `.json` snapshot containing per-contact stats and full typing session history. |
 
 > **Current Scope:** Designed specifically for 1-on-1 direct chats on `facebook.com`. Group chats and `messenger.com` are not supported yet.

@@ -179,7 +179,7 @@
       border: none;
       border-radius: 50%;
       background: transparent;
-      color: #9CA3AF;
+      color: #6E7684;
       font-size: 16px;
       line-height: 1;
       cursor: pointer;
@@ -188,6 +188,26 @@
     .close:hover {
       background: #F4F5F7;
       color: #16181D;
+    }
+    /* Facebook marks its own dark theme with this class on <html> */
+    :host-context(.__fb-dark-mode) .toast {
+      background: #242526;
+      color: #E4E6EB;
+      border-color: #3E4042;
+      border-left-color: #6BA1FF;
+    }
+    :host-context(.__fb-dark-mode) .name { color: #E4E6EB; }
+    :host-context(.__fb-dark-mode) .meta { color: #6BA1FF; }
+    :host-context(.__fb-dark-mode) .dots { background: #22314D; }
+    :host-context(.__fb-dark-mode) .dot { background: #6BA1FF; }
+    :host-context(.__fb-dark-mode) .close { color: #B0B3B8; }
+    :host-context(.__fb-dark-mode) .close:hover {
+      background: #3A3B3C;
+      color: #E4E6EB;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .toast { transition: none; }
+      .dot { animation: none; }
     }
   `;
 

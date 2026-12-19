@@ -37,7 +37,7 @@
           <span class="master-switch-desc" id="text-master-switch-desc">Tự động gửi tín hiệu gõ lại đối phương</span>
         </div>
         <label class="switch" for="check-master-auto-reply">
-          <input type="checkbox" id="check-master-auto-reply" checked>
+          <input type="checkbox" id="check-master-auto-reply" aria-labelledby="text-master-switch" aria-describedby="text-master-switch-desc" checked>
           <span class="slider" aria-hidden="true"></span>
         </label>
       </div>
@@ -92,14 +92,6 @@
             <span id="text-menu-lang">Ngôn ngữ: Tiếng Việt</span>
           </button>
 
-          <button type="button" class="menu-item" id="menu-ignored" role="menuitem">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="10"></circle>
-              <line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line>
-            </svg>
-            <span id="text-menu-ignored">Danh sách bỏ qua</span>
-          </button>
-
           <button type="button" class="menu-item" id="menu-inpage-toast" role="menuitem">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
@@ -118,14 +110,14 @@
             </div>
           </div>
 
-          <button type="button" class="menu-item" id="menu-sound-alert" role="menuitem">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
-              <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
-            </svg>
-            <span id="text-menu-sound-alert">Âm báo đang gõ: Tắt</span>
-          </button>
+          <div class="toast-pos-picker">
+            <div class="toast-pos-label" id="text-sound-label">Âm báo đang gõ</div>
+            <div class="toast-pos-grid is-sound" role="group" aria-labelledby="text-sound-label">
+              <button type="button" class="toast-pos-btn" id="btn-sound-off">Tắt</button>
+              <button type="button" class="toast-pos-btn" id="btn-sound-all">Tất cả</button>
+              <button type="button" class="toast-pos-btn" id="btn-sound-pinned">Đã ghim</button>
+            </div>
+          </div>
 
           <button type="button" class="menu-item" id="menu-console-log" role="menuitem">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

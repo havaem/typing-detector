@@ -118,9 +118,9 @@ flowchart LR
 | **Quản lý (Danh sách bỏ qua)** | Xem, xóa hoặc thêm trước UID, `@username` hay link Facebook của những người không muốn tự động phản hồi gõ. |
 | **Nút khung thoại trên thanh công cụ** | Mở **Bộ khởi chạy gửi gõ chủ động**: nhập bất kỳ UID / username / link nào hoặc chọn nhanh đoạn chat đang mở trên Facebook. |
 | **Nút khung thoại** trên từng dòng | Bật / tắt nhanh **Gửi đang gõ chủ động** liên tục tới người đó. |
-| **Nút vòng tròn gạch chéo** | Đưa người đó vào hoặc gỡ khỏi danh sách bỏ qua phản hồi chỉ với 1 bấm. |
-| **Bấm vào bất kỳ dòng / mũi tên** | Mở ngăn chi tiết gồm **`Mở chat`**, **`Đặt tên`** gợi nhớ trực tiếp, **`Ghim`** liên hệ lên đầu và 10 phiên gõ gần nhất kèm thời lượng & nhãn `Phản hồi`. |
-| **Menu `⋯` → Thông báo & Âm báo** | Bật / tắt thông báo nổi trên Facebook, chọn 4 góc hiển thị (`Trên trái`, `Trên phải`, `Dưới trái`, `Dưới phải`) và chuyển chế độ **Âm báo đang gõ** (`Tắt` / `Tất cả` / `Đã ghim`). |
+| **`Bỏ qua`** trong dòng đã mở | Đưa người đó vào hoặc gỡ khỏi danh sách bỏ qua phản hồi. |
+| **Bấm vào bất kỳ dòng / mũi tên** | Mở ngăn chi tiết gồm **`Mở chat`**, **`Đặt tên`** gợi nhớ trực tiếp, **`Ghim`** liên hệ lên đầu, **`Bỏ qua`**, **`Xóa`** và 10 phiên gõ gần nhất kèm thời lượng & nhãn `Phản hồi`. |
+| **Menu `⋯` → Thông báo & Âm báo** | Bật / tắt thông báo nổi trên Facebook, chọn 4 góc hiển thị (`Trên trái`, `Trên phải`, `Dưới trái`, `Dưới phải`) và chọn **Âm báo đang gõ** (`Tắt` / `Tất cả` / `Đã ghim`). |
 | **Menu `⋯` → Xuất lịch sử (.json)** | Tải về tệp JSON cục bộ gồm thống kê theo từng liên hệ và toàn bộ lịch sử phiên gõ. |
 
 > **Phạm vi hỗ trợ:** Tập trung cho trò chuyện 1-1 trên `facebook.com`. Hiện chưa hỗ trợ chat nhóm và `messenger.com`.

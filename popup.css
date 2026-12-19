@@ -4,13 +4,19 @@
   --hover: #F6F7F9;
   --text: #16181D;
   --text-muted: #6A717E;
-  --text-faint: #9CA3AF;
+  --text-faint: #6E7684;
   --border: #E6E8EC;
   --accent: #1A6BFF;
   --accent-soft: #EBF2FF;
   --danger: #D92D20;
   --danger-soft: #FEECEB;
   --live: #16A34A;
+  --accent-fill: #1A6BFF;
+  --danger-fill: #D92D20;
+  --track: #D5D9E0;
+  --toast: #16181D;
+  --avatar-bg-l: 94%;
+  --avatar-text-l: 38%;
 
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -19,6 +25,32 @@
   --radius-sm: 8px;
   --shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
   --transition: 0.15s ease;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #18191C;
+    --card: #222428;
+    --hover: #2C2F34;
+    --text: #ECEEF2;
+    --text-muted: #A9B0BC;
+    --text-faint: #8E96A3;
+    --border: #363A41;
+    --accent: #6BA1FF;
+    --accent-soft: #22314D;
+    --danger: #FF8A80;
+    --danger-soft: #45282A;
+    --live: #34C76A;
+    --track: #4A505A;
+    --toast: #40454E;
+    --avatar-bg-l: 24%;
+    --avatar-text-l: 80%;
+  }
+
+  .feed-avatar {
+    --avatar-bg-s: 30%;
+  }
 }
 
 *, *::before, *::after {
@@ -216,7 +248,7 @@ a:focus-visible,
   position: absolute;
   inset: 0;
   cursor: pointer;
-  background: #D5D9E0;
+  background: var(--track);
   border-radius: 999px;
   transition: background-color var(--transition);
 }
@@ -235,7 +267,7 @@ a:focus-visible,
 }
 
 .switch input:checked + .slider {
-  background: var(--accent);
+  background: var(--accent-fill);
 }
 
 .switch input:checked + .slider::before {
@@ -352,7 +384,7 @@ a:focus-visible,
   justify-content: center;
   border: 1.5px solid var(--page);
   border-radius: 999px;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: #FFFFFF;
   font-size: 10px;
   font-weight: 700;
@@ -455,6 +487,10 @@ a:focus-visible,
   gap: 4px;
 }
 
+.toast-pos-grid.is-sound {
+  grid-template-columns: repeat(3, 1fr);
+}
+
 .toast-pos-btn {
   height: 26px;
   padding: 0 6px;
@@ -512,7 +548,7 @@ a:focus-visible,
 }
 
 .feed-container::-webkit-scrollbar-thumb {
-  background: #D5D9E0;
+  background: var(--track);
   border-radius: 6px;
   border: 1px solid var(--card);
 }
@@ -564,8 +600,8 @@ a:focus-visible,
   justify-content: center;
   flex-shrink: 0;
   border-radius: 50%;
-  background: hsl(var(--hue, 215) 85% 94%);
-  color: hsl(var(--hue, 215) 55% 38%);
+  background: hsl(var(--hue, 215) var(--avatar-bg-s, 85%) var(--avatar-bg-l));
+  color: hsl(var(--hue, 215) 55% var(--avatar-text-l));
   font-size: 12px;
   font-weight: 700;
 }
@@ -776,8 +812,8 @@ a:focus-visible,
 }
 
 .drawer-action-btn {
-  height: 24px;
-  padding: 0 8px;
+  height: 28px;
+  padding: 0 9px;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -794,6 +830,11 @@ a:focus-visible,
 .drawer-action-btn:hover {
   background: var(--hover);
   color: var(--text);
+}
+
+.drawer-action-btn.is-danger:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 
 .drawer-action-btn.is-active {
@@ -847,7 +888,7 @@ a:focus-visible,
 
 .drawer-rename-btn.is-primary {
   border-color: var(--accent);
-  background: var(--accent);
+  background: var(--accent-fill);
   color: #FFFFFF;
 }
 
@@ -923,11 +964,9 @@ a:focus-visible,
   flex-shrink: 0;
 }
 
-.feed-manual-btn,
-.feed-ignore-btn,
-.feed-del-btn {
-  width: 24px;
-  height: 24px;
+.feed-manual-btn {
+  width: 30px;
+  height: 30px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -936,23 +975,8 @@ a:focus-visible,
   border-radius: 50%;
   background: none;
   color: var(--text-faint);
-  opacity: 0.5;
   cursor: pointer;
-  transition: background-color var(--transition), color var(--transition), opacity var(--transition);
-}
-
-.feed-del-btn {
-  font-size: 17px;
-  line-height: 1;
-}
-
-.feed-row:hover .feed-manual-btn,
-.feed-row:focus-within .feed-manual-btn,
-.feed-row:hover .feed-ignore-btn,
-.feed-row:focus-within .feed-ignore-btn,
-.feed-row:hover .feed-del-btn,
-.feed-row:focus-within .feed-del-btn {
-  opacity: 1;
+  transition: background-color var(--transition), color var(--transition);
 }
 
 .feed-manual-btn:hover {
@@ -961,34 +985,12 @@ a:focus-visible,
 }
 
 .feed-manual-btn.is-active {
-  opacity: 1;
   background: var(--accent-soft);
   color: var(--accent);
 }
 
 .feed-manual-btn.is-active:hover {
   background: color-mix(in srgb, var(--accent) 18%, var(--card));
-}
-
-.feed-ignore-btn:hover {
-  background: var(--page);
-  color: var(--text);
-}
-
-.feed-ignore-btn.is-ignored {
-  opacity: 1;
-  background: var(--page);
-  color: var(--text);
-}
-
-.feed-ignore-btn.is-ignored:hover {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.feed-del-btn:hover {
-  background: var(--danger-soft);
-  color: var(--danger);
 }
 
 .feed-chevron-slot {
@@ -1157,7 +1159,7 @@ a:focus-visible,
 
 .modal-btn.btn-accent {
   border-color: var(--accent);
-  background: var(--accent);
+  background: var(--accent-fill);
   color: #FFFFFF;
 }
 
@@ -1250,7 +1252,7 @@ a:focus-visible,
 }
 
 .ignored-list::-webkit-scrollbar-thumb {
-  background: #D5D9E0;
+  background: var(--track);
   border-radius: 6px;
 }
 
@@ -1368,8 +1370,8 @@ a:focus-visible,
 }
 
 .modal-btn.btn-danger {
-  border-color: var(--danger);
-  background: var(--danger);
+  border-color: var(--danger-fill);
+  background: var(--danger-fill);
   color: #FFFFFF;
 }
 
@@ -1388,7 +1390,7 @@ a:focus-visible,
   gap: 8px;
   padding: 8px 14px;
   border-radius: 999px;
-  background: var(--text);
+  background: var(--toast);
   color: #FFFFFF;
   font-size: 12px;
   font-weight: 500;
